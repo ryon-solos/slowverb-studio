@@ -6,3 +6,6 @@ __pycache__/
 workspace/
 *.log
 .DS_Store
+dist/
+node_modules/
+netlify/server/bin/

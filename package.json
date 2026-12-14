@@ -1,0 +1,15 @@
+{
+  "name": "slowverb-studio",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "node scripts/build-netlify.mjs",
+    "dev:local": "node scripts/serve-local.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^10.1.0"
+  }
+}
