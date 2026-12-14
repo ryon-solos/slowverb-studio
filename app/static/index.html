@@ -644,8 +644,8 @@
       failed: "Failed",
     };
     const PENDING_LABELS = {
-      fetch: "Downloading thumbnail + audio, then processing audio…",
-      process: "Rendering slowed + reverbed audio with FFmpeg…",
+      fetch: "Asking the server to fetch the thumbnail and audio…",
+      process: "Asking the server to render slowed + reverbed audio…",
       approve: "Locking in the audio checkpoint…",
       compose: "Encoding the 1920×1080 static MP4…",
       delete: "Deleting the job and workspace files…",
@@ -1366,7 +1366,7 @@
       runAction("fetch", async () => {
         const body = await api("/jobs", { method: "POST", body: { url } });
         applyJob(body);
-        toast("Audio is ready. Review pane 2, then approve.", "ok");
+        toast("Fetching audio and thumbnail; this pane updates when they are ready.", "ok");
       });
     });
 
@@ -1461,7 +1461,7 @@
         state.videoKey = null;
         state.audioKey = null;
         applyJob(body);
-        toast("Video is ready. Preview and download below.", "ok");
+        toast("Rendering the video; pane 4 updates when it is ready.", "ok");
         $("pane4").scrollIntoView({ behavior: "smooth", block: "center" });
       });
     });

@@ -1,6 +1,6 @@
 # SlowVerb Studio — Agent Guide
 
-Turn **one** YouTube video URL into a static 1920×1080 MP4 with slowed + reverbed audio and optional timed text overlays. The tool never publishes anything; it produces a local file for the owner to download and upload. Base URL: `http://localhost:8000` (set `BASE`). Human UI: `GET /`.
+Turn **one** YouTube video URL into a static 1920×1080 MP4 with slowed + reverbed audio and optional timed text overlays. The tool never publishes anything; it produces a download for the owner to upload. Base URL: the origin serving this guide — `https://immtexaudios.netlify.app` for the hosted site (private behind Netlify SSO) or `http://localhost:8000` for the local Python reference. Set `BASE`. Human UI: `GET /`.
 
 ## Response envelope
 
@@ -15,16 +15,16 @@ Every JSON API response (except `/guide`, `/openapi.json`, and media bytes) is e
 ## Happy path — 6 calls
 
 ```bash
-BASE=http://localhost:8000
+BASE=https://immtexaudios.netlify.app
 JOB=$(curl -s -X POST "$BASE/jobs" -H 'Content-Type: application/json' \
   -d '{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}' | jq -r .job_id)
 ```
 
-1. `POST /jobs` runs Pane 1 (fetch thumbnail + MP3) **and** the default Pane 2 pass. It blocks while downloading/processing.
-2. Poll until the audio checkpoint. `POST /jobs` normally returns `awaiting_review` already; poll if it timed out or you reconnected.
+1. `POST /jobs` returns quickly with `status:"created"`. Fetching the thumbnail/audio and the default slowed + reverbed pass continue in the background.
+2. Poll until the audio checkpoint. Do not assume `POST /jobs` finished the work; the hosted backend is asynchronous.
 
 ```bash
-curl -s "$BASE/jobs/$JOB" | jq '{status,next_action}'
+curl -s "$BASE/jobs/$JOB" | jq '{status,stage,next_action}'
 # repeat every 3s until .status == "awaiting_review" or "failed"
 ```
 
@@ -33,6 +33,7 @@ curl -s "$BASE/jobs/$JOB" | jq '{status,next_action}'
 ```bash
 curl -s -X POST "$BASE/jobs/$JOB/process-audio" -H 'Content-Type: application/json' \
   -d '{"slow":0.8,"reverb":{"in_gain":0.8,"out_gain":0.9,"delays":[1000,1800],"decays":[0.3,0.25]}}'
+# returns status "fetched", stage "processing_audio"; poll GET /jobs/{id} until awaiting_review
 ```
 
 4. Human/agent checkpoint. **Required** before compose.
@@ -41,7 +42,7 @@ curl -s -X POST "$BASE/jobs/$JOB/process-audio" -H 'Content-Type: application/js
 curl -s -X POST "$BASE/jobs/$JOB/approve-audio"
 ```
 
-5. Compose the MP4. `overlays` is optional; max 10. This call blocks while FFmpeg encodes and normally returns `ready`.
+5. Compose the MP4. `overlays` is optional; max 10. This call returns `composing` and FFmpeg encodes in the background.
 
 ```bash
 curl -s -X POST "$BASE/jobs/$JOB/compose" -H 'Content-Type: application/json' -d '{
@@ -62,8 +63,8 @@ curl -L -o slowverb.mp4 "$BASE/jobs/$JOB/download"
 
 | status | meaning | do this |
 |---|---|---|
-| `created` | job row made, fetch starting | poll `GET /jobs/{id}` |
-| `fetched` | audio+thumb downloaded, auto audio pass pending/running | poll or `POST .../process-audio` |
+| `created` | job queued, fetch starting | poll `GET /jobs/{id}` |
+| `fetched` | audio+thumb downloaded, audio pass pending/running | poll until `awaiting_review` |
 | `awaiting_review` | **checkpoint**: processed audio ready | listen then approve, or reprocess |
 | `approved` | compose unlocked | `POST .../compose` |
 | `composing` | FFmpeg encoding | poll `GET /jobs/{id}` |
@@ -128,4 +129,5 @@ Only these exact status strings occur. `next_action` always spells out the next 
 4. **Rights:** only submit videos you own or have permission to process. The tool does not upload or publish; the owner does.
 5. **Failures:** read `error` and `GET /jobs/{id}`. Use the offered retry path (audio retry or compose retry) or `DELETE`, then create a new job. `failed` is the only error terminal state.
 6. **Files:** jobs auto-expire after `RETENTION_DAYS` (default 7). Delete when done. Don't delete during `composing`; poll first.
-7. **Token economy:** `GET /jobs/{id}` is the single source of truth. Media endpoints stream bytes; don't poll them. Give HTTP clients a timeout ≥ your expected encode time (compose up to `FFMPEG_TIMEOUT` seconds).
+7. **Async:** `POST /jobs`, `POST .../process-audio`, and `POST .../compose` return before the heavy work finishes. Poll `GET /jobs/{id}` until `awaiting_review`, `ready`, or `failed`; follow `next_action`.
+8. **Token economy:** `GET /jobs/{id}` is the single source of truth. Media endpoints stream bytes; don't poll them. Give HTTP clients a timeout ≥ your expected encode time (compose up to `FFMPEG_TIMEOUT` seconds).
