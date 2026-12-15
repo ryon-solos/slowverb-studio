@@ -7,5 +7,5 @@
 
 [server]
   size = "small"
-  region = "cmh"
+  region = "fra"
   includedFiles = ["netlify/server/bin/**", "netlify/server/assets/**"]
