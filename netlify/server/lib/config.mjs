@@ -124,11 +124,8 @@ export async function ensureBinaries(config) {
   if (!binaryPromise) {
     binaryPromise = (async () => {
       const result = {};
-      const specs = [
-        { name: "ffmpeg", env: config.ffmpegBin, probe: ["-version"], label: "FFmpeg" },
-        { name: "yt-dlp", env: config.ytdlpBin, probe: ["--version"], label: "yt-dlp" },
-      ];
-      for (const spec of specs) {
+
+      async function resolveBinary(spec, required = true) {
         const bundled = config.binDir ? join(config.binDir, spec.name) : null;
         const cached = join(config.binCache, spec.name);
         let command = null;
@@ -143,8 +140,19 @@ export async function ensureBinaries(config) {
           command = spec.name;
         }
         await assertRuns(command, spec.probe, spec.label);
-        result[spec.name === "yt-dlp" ? "ytdlp" : "ffmpeg"] = command;
+        return command;
       }
+
+      // FFmpeg is required.
+      result.ffmpeg = await resolveBinary({ name: "ffmpeg", env: config.ffmpegBin, probe: ["-version"], label: "FFmpeg" }, true);
+
+      // yt-dlp is optional (no longer used for YouTube downloads).
+      try {
+        result.ytdlp = await resolveBinary({ name: "yt-dlp", env: config.ytdlpBin, probe: ["--version"], label: "yt-dlp" }, false);
+      } catch {
+        /* yt-dlp not available; not needed anymore */
+      }
+
       cachedBinaries = result;
       return result;
     })()

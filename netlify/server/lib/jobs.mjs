@@ -1,14 +1,12 @@
 /* Job state machine, durable persistence, and background runners. */
 import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 import { ensureBinaries } from "./config.mjs";
 import {
   appendLog,
   composeVideo,
-  downloadAudio,
   ensureWorkDir,
-  fetchMetadata,
-  fetchThumbnail,
   flushLog,
   processAudio,
   removeWorkDir,
@@ -19,10 +17,11 @@ import {
   deletePrefix,
   getJSON,
   listKeys,
+  setBuffer,
   setJSON,
 } from "./storage.mjs";
 import { PipelineError } from "./pipeline.mjs";
-import { tail } from "./process.mjs";
+import { probeDuration, runCommand, tail } from "./process.mjs";
 
 const jobs = new Map();
 const running = new Map();
@@ -154,9 +153,9 @@ export function nextAction(job) {
   if (job.status === "failed") {
     if (job.approved_at) return "Retry the render, or delete the job.";
     if (job.files?.audio) return "Retry the sound preview, or delete the job.";
-    return "Delete the job, then start again with a YouTube link.";
+    return "Delete the job, then start again with an audio file.";
   }
-  return "Start a new job with a YouTube link.";
+  return "Start a new job with an audio file.";
 }
 
 export function envelope(job) {
@@ -173,15 +172,15 @@ export function envelope(job) {
   };
 }
 
-export async function createJob(config, url) {
+export async function createJob(config, { url, title, duration, audioKey, imageKey }) {
   const id = newJobId();
   const job = {
     id,
     url,
     status: "created",
     stage: "fetching",
-    title: null,
-    duration: null,
+    title: title || null,
+    duration: duration || null,
     created_at: nowISO(),
     updated_at: nowISO(),
     approved_at: null,
@@ -192,7 +191,11 @@ export async function createJob(config, url) {
     reverb: config.defaultReverb,
     bass: config.defaultBass,
     overlays: [],
-    files: { log: `media/${id}/log.txt` },
+    files: {
+      log: `media/${id}/log.txt`,
+      ...(audioKey ? { audio: audioKey } : {}),
+      ...(imageKey ? { thumbnail: imageKey } : {}),
+    },
     error_code: null,
     error_message: null,
     ready_for_upload: false,
@@ -222,7 +225,7 @@ function begin(config, job, kind, context, task) {
       const stderr = error.stderr ? `\nstderr:\n${tail(error.stderr, 4000)}` : "";
       const detail = error.detail ? `\ndetail:\n${error.detail}` : "";
       await appendLog(config, job, `${kind} error: ${error.stack || error.message || error}${stderr}${detail}`).catch(() => {});
-      const fallback = kind === "compose" ? "COMPOSE_FAILED" : kind === "process" ? "AUDIO_PROCESS_FAILED" : "DOWNLOAD_FAILED";
+      const fallback = kind === "compose" ? "COMPOSE_FAILED" : kind === "process" ? "AUDIO_PROCESS_FAILED" : "LOAD_FAILED";
       await markFailed(config, job, error, fallback).catch(() => {});
     })
     .finally(() => {
@@ -234,19 +237,47 @@ function begin(config, job, kind, context, task) {
 }
 
 async function runInitial(config, job) {
-  await appendLog(config, job, `fetch: start url=${job.url}`);
-  const meta = await fetchMetadata(config, job.url);
-  job.title = meta.title;
-  job.duration = meta.duration;
-  await appendLog(config, job, `fetch: ok title='${meta.title}' duration=${meta.duration.toFixed(3)}s`);
+  await appendLog(config, job, `fetch: start file=${job.url}`);
+  const bins = await ensureBinaries(config);
+
+  // Probe duration from the uploaded audio source already stored in Blobs.
+  const input = await ensureLocal(config, job.id, "audio.source");
+  const duration = await probeDuration(bins.ffmpeg, input);
+  job.title = job.title || job.url;
+  job.duration = duration;
+  await appendLog(
+    config,
+    job,
+    `fetch: ok title='${job.title}' duration=${duration.toFixed(3)}s`,
+  );
   await persist(job);
 
-  await fetchThumbnail(config, job, meta);
-  await appendLog(config, job, "thumbnail: ok");
+  // Ensure a thumbnail exists (uploaded by user or a generated placeholder).
+  if (!job.files?.thumbnail) {
+    const thumb = workPath(config, job.id, "thumb.jpg");
+    await runCommand(bins.ffmpeg, [
+      "-hide_banner",
+      "-nostdin",
+      "-y",
+      "-f",
+      "lavfi",
+      "-i",
+      `color=c=0x101820:s=${config.videoWidth}x${config.videoHeight}`,
+      "-frames:v",
+      "1",
+      "-q:v",
+      "3",
+      thumb,
+    ], { timeoutMs: 60000 });
+    const thumbData = await readFile(thumb);
+    await setBuffer(`media/${job.id}/thumb.jpg`, thumbData);
+    job.files = { ...(job.files || {}), thumbnail: `media/${job.id}/thumb.jpg` };
+    await appendLog(config, job, "thumbnail: generated placeholder");
+  } else {
+    await appendLog(config, job, "thumbnail: uploaded");
+  }
   await persist(job);
 
-  await downloadAudio(config, job);
-  await appendLog(config, job, "audio: downloaded");
   job.status = "fetched";
   job.stage = "processing_audio";
   await persist(job);
@@ -415,7 +446,7 @@ export async function maybeRecover(config, job) {
     job.status = "failed";
     job.stage = "idle";
     job.ready_for_upload = false;
-    job.error_code = job.approved_at ? "COMPOSE_FAILED" : "DOWNLOAD_FAILED";
+    job.error_code = job.approved_at ? "COMPOSE_FAILED" : "LOAD_FAILED";
     job.error_message = "The server restarted before this job finished. Retry the offered step or delete the job.";
     await appendLog(config, job, "recovered: stale non-terminal job marked failed").catch(() => {});
     await persist(job);

@@ -26,12 +26,15 @@ import {
   startInitial,
   startProcess,
 } from "./lib/jobs.mjs";
-import { InputError, validateYouTubeUrl } from "./lib/youtube.mjs";
+import { InputError } from "./lib/youtube.mjs";
 import { OverlayError, validateOverlays } from "./lib/overlays.mjs";
 import { ensureLocal } from "./lib/pipeline.mjs";
 import { probeDuration } from "./lib/process.mjs";
-import { getBuffer } from "./lib/storage.mjs";
+import { getBuffer, setBuffer } from "./lib/storage.mjs";
 import { contentDisposition, inlineDisposition } from "./lib/youtube.mjs";
+import { readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 const config = makeConfig(import.meta.dirname);
 initJobs(config);
@@ -271,21 +274,6 @@ function parseComposeBody(raw) {
   }
 }
 
-function parseCreateBody(raw) {
-  if (!isPlainObject(raw)) {
-    throw new InputError("INVALID_PARAMS", "Request body must be an object with a url.", 422);
-  }
-  assertKeys(raw, new Set(["url"]));
-  if (typeof raw.url !== "string") {
-    throw new InputError("INVALID_PARAMS", "url must be a string.", 422);
-  }
-  const url = raw.url.trim();
-  if (url.length < 5 || url.length > 2048) {
-    throw new InputError("INVALID_PARAMS", "url must be between 5 and 2048 characters.", 422);
-  }
-  return url;
-}
-
 function parseListQuery(url) {
   let limit = 20;
   if (url.searchParams.has("limit")) {
@@ -441,24 +429,20 @@ async function serveMedia(req, jobId, names, contentType, { download = false, fi
 
 async function healthResponse() {
   let ffmpeg = false;
-  let ytdlp = false;
   try {
     await ensureBinaries(config);
     ffmpeg = true;
-    ytdlp = true;
   } catch {
     const present = await binariesPresent(config);
     ffmpeg = Boolean(present.ffmpeg);
-    ytdlp = Boolean(present.ytdlp);
   }
-  const ok = ffmpeg && ytdlp;
+  const ok = ffmpeg;
   const missing = [];
   if (!ffmpeg) missing.push("ffmpeg");
-  if (!ytdlp) missing.push("yt-dlp");
   return json(
     envelope({
       ok,
-      data: { ffmpeg, ytdlp },
+      data: { ffmpeg },
       error: ok
         ? null
         : {
@@ -466,7 +450,7 @@ async function healthResponse() {
             message: `Missing or non-executable: ${missing.join(", ")}.`,
           },
       next_action: ok
-        ? "Ready. Paste a YouTube link to start."
+        ? "Ready. Upload an audio file to start."
         : "The server tools are unavailable; redeploy or check the logs.",
     }),
     ok ? 200 : 503,
@@ -517,39 +501,121 @@ async function route(req, url, context) {
           data: { jobs, count: jobs.length },
           next_action: jobs.length
             ? "Open the studio to continue a job."
-            : "Paste a YouTube link to start.",
+            : "Upload an audio file to start.",
         }),
       );
     }
     if (method === "POST") {
-      const raw = await readJson(req);
-      const rawUrl = parseCreateBody(raw);
-      let canonicalUrl;
-      try {
-        canonicalUrl = validateYouTubeUrl(rawUrl);
-      } catch (error) {
-        if (error instanceof InputError) {
-          return plainError(error.code, error.message, 400, 'POST /jobs {"url":"https://www.youtube.com/watch?v=VIDEO_ID"}');
+      const formData = await req.formData();
+      const audioFile = formData.get("audio");
+      const imageFile = formData.get("image") || null;
+      const rawTitle = formData.get("title") || null;
+
+      if (!audioFile || typeof audioFile.arrayBuffer !== "function") {
+        return plainError(
+          "INVALID_PARAMS",
+          "An audio file is required (form field 'audio').",
+          422,
+          'POST /jobs with multipart/form-data: audio file field "audio", optional image field "image"',
+        );
+      }
+
+      const allowedTypes = new Set([
+        "audio/mpeg",
+        "audio/wav",
+        "audio/mp4",
+        "audio/aac",
+        "audio/ogg",
+        "audio/x-m4a",
+        "audio/mp4",
+        "application/octet-stream",
+      ]);
+      if (!allowedTypes.has(audioFile.type)) {
+        return plainError(
+          "INVALID_PARAMS",
+          "Unsupported audio format. Use MP3, WAV, M4A, AAC, or OGG.",
+          422,
+        );
+      }
+
+      const maxBytes = 512 * 1024 * 1024;
+      if (audioFile.size > maxBytes) {
+        return plainError(
+          "INVALID_PARAMS",
+          "Audio file is too large (max 512 MB).",
+          422,
+        );
+      }
+
+      if (imageFile && typeof imageFile.arrayBuffer === "function") {
+        const imageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+        if (!imageTypes.has(imageFile.type)) {
+          return plainError(
+            "INVALID_PARAMS",
+            "Unsupported image format. Use JPG, PNG, or WebP.",
+            422,
+          );
         }
-        throw error;
+        if (imageFile.size > 15 * 1024 * 1024) {
+          return plainError(
+            "INVALID_PARAMS",
+            "Image file is too large (max 15 MB).",
+            422,
+          );
+        }
       }
 
       if (!reserveSlot()) return busyResponse(null);
 
       let job = null;
       try {
-        job = await createJob(config, canonicalUrl);
+        // Create the job first so we have a stable job id for storage keys.
+        const title = (rawTitle && String(rawTitle).trim()) || audioFile.name || "Untitled";
+        job = await createJob(config, {
+          url: audioFile.name,
+          title,
+          duration: null,
+          audioKey: null,
+          imageKey: null,
+        });
+
+        // Store the uploaded audio file in Blobs.
+        const audioBuffer = Buffer.from(await audioFile.arrayBuffer());
+        await setBuffer(`media/${job.id}/audio.source`, audioBuffer);
+        job.files = { ...(job.files || {}), audio: `media/${job.id}/audio.source` };
+
+        // Store the optional uploaded thumbnail.
+        if (imageFile) {
+          const imageBuffer = Buffer.from(await imageFile.arrayBuffer());
+          await setBuffer(`media/${job.id}/thumb.jpg`, imageBuffer);
+          job.files = { ...(job.files || {}), thumbnail: `media/${job.id}/thumb.jpg` };
+        }
+
+        // Probe duration from the stored audio file.
+        const bins = await ensureBinaries(config);
+        const tmpPath = join(tmpdir(), `slowverb-${job.id}-probe`);
+        await writeFile(tmpPath, audioBuffer);
+        try {
+          const duration = await probeDuration(bins.ffmpeg, tmpPath);
+          job.duration = duration;
+        } catch {
+          // Duration probe failed; job will still be created, process step may fail later.
+          job.duration = null;
+        } finally {
+          await writeFile(tmpPath, "").catch(() => {});
+        }
+
+        await persist(job);
         startInitial(config, job, context);
         context?.waitUntil?.(maybeCleanup(config).catch(() => {}));
         return json(jobEnvelope(job), 200);
       } catch (error) {
         releaseSlot();
         if (job) {
-          // The job exists but could not be started. Surface it as failed.
           try {
             job.status = "failed";
             job.error_code = error.code || "INTERNAL";
-            job.error_message = error.message || "The job could not be started.";
+            job.error_message = String(error.message || "The job could not be started.").slice(0, 2000);
             job.stage = "idle";
           } catch {
             /* best effort */
@@ -589,7 +655,7 @@ async function route(req, url, context) {
           job_id: job.id,
           status: null,
           data: { deleted: true },
-          next_action: "POST /jobs with a YouTube URL, or GET /jobs",
+          next_action: "POST /jobs with an audio file, or GET /jobs",
         }),
       );
     }

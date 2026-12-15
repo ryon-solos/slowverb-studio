@@ -431,15 +431,15 @@
     <section class="page-head">
       <div>
         <p class="eyebrow">Four panes · one upload-ready MP4</p>
-        <h1>Link in. <em>Slowed &amp; reverbed</em> video out.</h1>
+        <h1>Upload. <em>Slowed &amp; reverbed</em> video out.</h1>
       </div>
-      <p class="lede">A private, four-step studio. Fetch a video, shape the sound, place your text, then download the finished MP4. <strong>Nothing publishes automatically.</strong></p>
+      <p class="lede">A private, four-step studio. Upload audio, shape the sound, place your text, then download the finished MP4. <strong>Nothing publishes automatically.</strong></p>
     </section>
 
     <div class="statusline">
       <span class="dot" aria-hidden="true"></span>
       <span class="job-meta" id="jobMeta">No active job</span>
-      <span class="status-note" id="statusNote">Paste a link to start. The sound preview updates automatically.</span>
+      <span class="status-note" id="statusNote">Upload audio to start. The sound preview updates automatically.</span>
     </div>
 
     <div class="error-panel" id="errorPanel" role="alert" hidden>
@@ -467,13 +467,16 @@
         </div>
         <div class="pane-body">
           <form id="fetchForm">
-            <label class="label" for="urlInput">YouTube URL</label>
+            <label class="label" for="audioInput">Audio file</label>
             <div class="fetch-row">
-              <input id="urlInput" name="url" type="url" inputmode="url" autocomplete="off"
-                     placeholder="https://www.youtube.com/watch?v=…" required>
-              <button class="btn primary" id="fetchBtn" type="submit">Fetch &amp; prepare</button>
+              <input id="audioInput" name="audio" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg" required>
+              <button class="btn primary" id="fetchBtn" type="submit">Upload &amp; prepare</button>
             </div>
-            <p class="hint" style="margin-top:8px">Only single-video youtube.com / youtu.be links. The first sound preview is prepared automatically.</p>
+            <label class="label" for="imageInput" style="margin-top:10px">Thumbnail image (optional)</label>
+            <div class="fetch-row">
+              <input id="imageInput" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+            </div>
+            <p class="hint" style="margin-top:8px">Upload an audio file (MP3, WAV, M4A, AAC, OGG). Optionally add a thumbnail image. The sound preview is prepared automatically.</p>
           </form>
 
           <div class="source" id="sourceInfo" hidden>
@@ -643,7 +646,7 @@
       failed: "Failed",
     };
     const PENDING_LABELS = {
-      fetch: "Fetching the thumbnail and original audio…",
+      fetch: "Uploading the audio and preparing the preview…",
       approve: "Locking in the sound…",
       compose: "Rendering the 1920×1080 static MP4…",
       delete: "Deleting the job and workspace files…",
@@ -710,7 +713,7 @@
 
     async function api(path, options = {}) {
       const opts = { ...options, headers: { ...(options.headers || {}) } };
-      if (options.body !== undefined && options.body !== null && typeof options.body !== "string") {
+      if (options.body !== undefined && options.body !== null && typeof options.body !== "string" && !(options.body instanceof FormData)) {
         opts.body = JSON.stringify(options.body);
         opts.headers["Content-Type"] = "application/json";
       }
@@ -751,12 +754,11 @@
       const tools = payload.data || payload;
       const ok = Boolean(payload.ok);
       const ffmpeg = Boolean(tools.ffmpeg);
-      const ytdlp = Boolean(tools.ytdlp);
       badge.className = `chip ${ok ? "ok" : "bad"}`;
       if (ok) {
-        badge.innerHTML = '<span class="dot"></span>FFmpeg + yt-dlp ready';
+        badge.innerHTML = '<span class="dot"></span>FFmpeg ready';
       } else {
-        badge.innerHTML = `<span class="dot"></span>${!ffmpeg ? "FFmpeg missing" : "yt-dlp missing"}`;
+        badge.innerHTML = `<span class="dot"></span>${!ffmpeg ? "FFmpeg missing" : "Tools missing"}`;
       }
     }
 
@@ -765,7 +767,7 @@
         const response = await fetch("/health", { cache: "no-store" });
         state.health = await response.json();
       } catch (_) {
-        state.health = { ok: false, data: { ffmpeg: false, ytdlp: false } };
+        state.health = { ok: false, data: { ffmpeg: false } };
       }
       updateHealthBadge();
     }
@@ -991,7 +993,7 @@
       if (pending) {
         $("statusNote").textContent = PENDING_LABELS[pending] || "Working…";
       } else if (!hasJob) {
-        $("statusNote").textContent = "Paste a link to start. The sound preview updates automatically.";
+        $("statusNote").textContent = "Upload audio to start. The sound preview updates automatically.";
       } else if (autoBusy) {
         $("statusNote").textContent = "Rendering the new sound preview…";
       } else if (status === "awaiting_review") {
@@ -1024,10 +1026,10 @@
       // Pane 1.
       const pane1Mode = !hasJob ? "active" : (status === "failed" && !data.files?.audio ? "error" : "done");
       setPane($("pane1"), pane1Mode, $("pane1State"), !hasJob ? "Ready" : (status === "failed" ? "Check" : "Fetched"));
-      $("urlInput").value = data.url || $("urlInput").value || "";
-      $("urlInput").disabled = hasJob || Boolean(pending);
+      $("audioInput").value = data.url || $("audioInput").value || "";
+      $("audioInput").disabled = hasJob || Boolean(pending);
       $("fetchBtn").disabled = hasJob || Boolean(pending);
-      $("fetchBtn").innerHTML = pending === "fetch" ? '<span class="spinner"></span> Fetching…' : "Fetch & prepare";
+      $("fetchBtn").innerHTML = pending === "fetch" ? '<span class="spinner"></span> Uploading…' : "Upload & prepare";
       $("sourceInfo").hidden = !hasJob;
       $("sourceNote").hidden = !hasJob;
       if (hasJob) {
@@ -1580,7 +1582,7 @@
       if (form) form.reset();
       renderOverlays();
       render();
-      $("urlInput").focus();
+      $("audioInput").focus();
     }
 
     async function restoreJob() {
@@ -1628,10 +1630,14 @@
     $("fetchForm").addEventListener("submit", (event) => {
       event.preventDefault();
       if (state.jobId || state.pending) return;
-      const url = $("urlInput").value.trim();
-      if (!url) { toast("Paste a YouTube URL first.", "err"); return; }
+      const audioFile = $("audioInput").files[0];
+      const imageFile = $("imageInput").files[0] || null;
+      if (!audioFile) { toast("Select an audio file first.", "err"); return; }
       runAction("fetch", async () => {
-        const body = await api("/jobs", { method: "POST", body: { url } });
+        const formData = new FormData();
+        formData.append("audio", audioFile);
+        if (imageFile) formData.append("image", imageFile);
+        const body = await api("/jobs", { method: "POST", body: formData });
         applyJob(body);
         toast("Fetching audio and thumbnail; this pane updates when they are ready.", "ok");
       });
