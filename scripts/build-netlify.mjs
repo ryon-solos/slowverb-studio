@@ -33,8 +33,13 @@ const FFMPEG_VERSION = "5.1.1";
 const FFMPEG_URL =
   process.env.FFMPEG_URL ||
   `https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v5.1/ffmpeg-5.1-linux-64.zip`;
+const YTDLP_VERSION = process.env.YTDLP_VERSION || "2026.12.12";
+const YTDLP_URL =
+  process.env.YTDLP_URL ||
+  `https://github.com/yt-dlp/yt-dlp/releases/download/${YTDLP_VERSION}/yt-dlp_linux`;
 
 const FFMPEG_MIN_BYTES = 50 * 1024 * 1024;
+const YTDLP_MIN_BYTES = 5 * 1024 * 1024;
 
 async function exists(path) {
   try {
@@ -131,6 +136,40 @@ async function stageFfmpeg(versions) {
   return marker;
 }
 
+async function verifyYtdlp(path) {
+  const { stdout } = await execFileAsync(path, ["--version"], {
+    timeout: 30_000,
+    maxBuffer: 1 * 1024 * 1024,
+  });
+  return stdout.trim();
+}
+
+async function stageYtdlp(versions) {
+  const target = join(binDir, "yt-dlp");
+  const downloadPath = join(tempDir, "yt-dlp");
+  const marker = `yt-dlp:${YTDLP_VERSION}:${YTDLP_URL}`;
+  if (
+    (await exists(target)) &&
+    (await stat(target)).size >= YTDLP_MIN_BYTES &&
+    versions.ytdlp === marker
+  ) {
+    console.log("yt-dlp: cached");
+    return marker;
+  }
+
+  await download(YTDLP_URL, downloadPath);
+  const info = await stat(downloadPath);
+  if (info.size < YTDLP_MIN_BYTES) throw new Error("the downloaded yt-dlp binary is unexpectedly small");
+  const tempTarget = `${target}.tmp-${process.pid}`;
+  await chmod(downloadPath, 0o755);
+  await rename(downloadPath, tempTarget);
+  await rename(tempTarget, target);
+  await chmod(target, 0o755);
+  const version = await verifyYtdlp(target);
+  console.log(`yt-dlp: ${version}`);
+  return marker;
+}
+
 async function stageAssets() {
   const font = join(assetsDir, "DejaVuSans-Bold.ttf");
   if (!existsSync(font)) {
@@ -165,6 +204,7 @@ async function main() {
 
   const versions = await readVersions();
   versions.ffmpeg = await stageFfmpeg(versions);
+  versions.ytdlp = await stageYtdlp(versions);
   await writeFile(join(binDir, ".versions.json"), `${JSON.stringify(versions, null, 2)}\n`, "utf8");
 
   console.log("build complete");

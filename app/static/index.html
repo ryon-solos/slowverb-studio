@@ -467,16 +467,39 @@
         </div>
         <div class="pane-body">
           <form id="fetchForm">
-            <label class="label" for="audioInput">Audio file</label>
-            <div class="fetch-row">
-              <input id="audioInput" name="audio" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg" required>
-              <button class="btn primary" id="fetchBtn" type="submit">Upload &amp; prepare</button>
+            <label class="label" for="sourceType">Source</label>
+            <div style="display:flex; gap:8px; margin-bottom:10px;">
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input id="srcYt" name="sourceType" type="radio" value="youtube" checked>
+                YouTube link
+              </label>
+              <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                <input id="srcFile" name="sourceType" type="radio" value="file">
+                Audio file
+              </label>
             </div>
-            <label class="label" for="imageInput" style="margin-top:10px">Thumbnail image (optional)</label>
-            <div class="fetch-row">
-              <input id="imageInput" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+
+            <div id="ytSection">
+              <label class="label" for="urlInput">YouTube URL</label>
+              <div class="fetch-row">
+                <input id="urlInput" name="url" type="url" inputmode="url" autocomplete="off"
+                       placeholder="https://www.youtube.com/watch?v=…" required>
+                <button class="btn primary" id="fetchBtn" type="submit">Fetch &amp; prepare</button>
+              </div>
+              <p class="hint" style="margin-top:8px">Paste a single-video youtube.com / youtu.be link. Thumbnail and audio are fetched automatically.</p>
             </div>
-            <p class="hint" style="margin-top:8px">Upload an audio file (MP3, WAV, M4A, AAC, OGG). Optionally add a thumbnail image. The sound preview is prepared automatically.</p>
+
+            <div id="fileSection" hidden>
+              <label class="label" for="audioInput">Audio file</label>
+              <div class="fetch-row">
+                <input id="audioInput" name="audio" type="file" accept="audio/*,.mp3,.wav,.m4a,.aac,.ogg" required>
+              </div>
+              <label class="label" for="imageInput" style="margin-top:10px">Thumbnail image (optional)</label>
+              <div class="fetch-row">
+                <input id="imageInput" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+              </div>
+              <p class="hint" style="margin-top:8px">Upload an audio file (MP3, WAV, M4A, AAC, OGG). Optionally add a thumbnail image. The sound preview is prepared automatically.</p>
+            </div>
           </form>
 
           <div class="source" id="sourceInfo" hidden>
@@ -1630,17 +1653,35 @@
     $("fetchForm").addEventListener("submit", (event) => {
       event.preventDefault();
       if (state.jobId || state.pending) return;
-      const audioFile = $("audioInput").files[0];
-      const imageFile = $("imageInput").files[0] || null;
-      if (!audioFile) { toast("Select an audio file first.", "err"); return; }
+      const useYt = $("srcYt").checked;
       runAction("fetch", async () => {
-        const formData = new FormData();
-        formData.append("audio", audioFile);
-        if (imageFile) formData.append("image", imageFile);
-        const body = await api("/jobs", { method: "POST", body: formData });
-        applyJob(body);
-        toast("Fetching audio and thumbnail; this pane updates when they are ready.", "ok");
+        if (useYt) {
+          const url = $("urlInput").value.trim();
+          if (!url) { toast("Paste a YouTube URL first.", "err"); return; }
+          const body = await api("/jobs", { method: "POST", body: { url } });
+          applyJob(body);
+          toast("Fetching audio and thumbnail from YouTube; this pane updates when ready.", "ok");
+        } else {
+          const audioFile = $("audioInput").files[0];
+          const imageFile = $("imageInput").files[0] || null;
+          if (!audioFile) { toast("Select an audio file first.", "err"); return; }
+          const formData = new FormData();
+          formData.append("audio", audioFile);
+          if (imageFile) formData.append("image", imageFile);
+          const body = await api("/jobs", { method: "POST", body: formData });
+          applyJob(body);
+          toast("Uploading audio; this pane updates when ready.", "ok");
+        }
       });
+    });
+
+    $("srcYt").addEventListener("change", () => {
+      $("ytSection").hidden = false;
+      $("fileSection").hidden = true;
+    });
+    $("srcFile").addEventListener("change", () => {
+      $("ytSection").hidden = true;
+      $("fileSection").hidden = false;
     });
 
     $("newJobBtn").addEventListener("click", () => {

@@ -146,12 +146,8 @@ export async function ensureBinaries(config) {
       // FFmpeg is required.
       result.ffmpeg = await resolveBinary({ name: "ffmpeg", env: config.ffmpegBin, probe: ["-version"], label: "FFmpeg" }, true);
 
-      // yt-dlp is optional (no longer used for YouTube downloads).
-      try {
-        result.ytdlp = await resolveBinary({ name: "yt-dlp", env: config.ytdlpBin, probe: ["--version"], label: "yt-dlp" }, false);
-      } catch {
-        /* yt-dlp not available; not needed anymore */
-      }
+      // yt-dlp is required for YouTube link fetching.
+      result.ytdlp = await resolveBinary({ name: "yt-dlp", env: config.ytdlpBin, probe: ["--version"], label: "yt-dlp" }, true);
 
       cachedBinaries = result;
       return result;

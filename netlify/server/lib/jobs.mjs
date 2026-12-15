@@ -151,11 +151,11 @@ export function nextAction(job) {
   if (job.status === "composing") return "Rendering the final MP4…";
   if (job.status === "ready") return "Download the MP4 from pane 4.";
   if (job.status === "failed") {
-    if (job.approved_at) return "Retry the render, or delete the job.";
-    if (job.files?.audio) return "Retry the sound preview, or delete the job.";
-    return "Delete the job, then start again with an audio file.";
+    if (job.approved_at) return "Retry the render, or start over.";
+    if (job.files?.audio) return "Retry the sound preview, or start over.";
+    return "Start over with a YouTube link or audio file.";
   }
-  return "Start a new job with an audio file.";
+  return "Start with a YouTube link or audio file.";
 }
 
 export function envelope(job) {
