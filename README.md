@@ -274,6 +274,16 @@ Cookies eventually expire or get rotated; if jobs start failing with
 export and redeploy. `GET /health` only checks the binaries, not whether YouTube
 will accept a request.
 
+yt-dlp rotates tracking cookies (`SIDCC`, `__Secure-*PSIDCC`, and similar) on
+every run. The server saves the latest jar in Blobs at `auth/cookies.json` and
+uses it on cold starts, so a warm cookie jar survives scale-to-zero. Updating
+`YTDLP_COOKIES_B64` automatically supersedes it. If the saved jar itself is bad
+and the env value is unchanged, delete the saved state and retry:
+
+```bash
+npx netlify-cli blobs:delete slowverb auth/cookies.json --force
+```
+
 ## Python reference app
 
 The original FastAPI implementation remains for local use and API parity

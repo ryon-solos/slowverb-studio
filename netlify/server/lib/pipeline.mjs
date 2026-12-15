@@ -1,4 +1,5 @@
 /* Fetch, audio processing, and MP4 composition for the Netlify backend. */
+import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import {
   validateColor,
 } from "./overlays.mjs";
 import { probeDuration, runCommand, tail, TimeoutError } from "./process.mjs";
-import { getBuffer, setBuffer } from "./storage.mjs";
+import { getBuffer, getJSON, setBuffer, setJSON } from "./storage.mjs";
 
 export class PipelineError extends Error {
   constructor(code, message, status = 500) {
@@ -109,15 +110,55 @@ function ytdlpBaseArgs(config, bins, extractorArgs = "") {
   return args;
 }
 
+const COOKIE_STATE_KEY = "auth/cookies.json";
+
+function cookieSource(config) {
+  const text = Buffer.from(config.ytdlpCookiesB64, "base64").toString("utf8");
+  return { text, hash: createHash("sha256").update(text).digest("hex") };
+}
+
 async function prepareCookies(config) {
   if (!config.ytdlpCookiesB64) return;
   const path = join(config.workRoot, "cookies.txt");
   try {
-    await stat(path);
+    const info = await stat(path);
+    if (info.size > 0) return;
   } catch {
-    await mkdir(config.workRoot, { recursive: true });
-    const decoded = Buffer.from(config.ytdlpCookiesB64, "base64").toString("utf8");
-    await writeFile(path, decoded, { encoding: "utf8", mode: 0o600 });
+    /* first request on this instance */
+  }
+  await mkdir(config.workRoot, { recursive: true });
+  const source = cookieSource(config);
+  let text = source.text;
+  try {
+    // yt-dlp rotates PSIDCC/SIDCC-style cookies. Keep the latest jar in
+    // Blobs so a cold start resumes from it instead of the stale env copy.
+    const saved = await getJSON(COOKIE_STATE_KEY);
+    if (
+      saved &&
+      saved.source_hash === source.hash &&
+      typeof saved.cookies === "string" &&
+      saved.cookies.includes("\t")
+    ) {
+      text = saved.cookies;
+    }
+  } catch {
+    /* fall back to the environment copy */
+  }
+  await writeFile(path, text, { encoding: "utf8", mode: 0o600 });
+}
+
+async function persistCookies(config) {
+  if (!config.ytdlpCookiesB64) return;
+  try {
+    const text = await readFile(join(config.workRoot, "cookies.txt"), "utf8");
+    if (!text.includes("\t")) return;
+    await setJSON(COOKIE_STATE_KEY, {
+      source_hash: cookieSource(config).hash,
+      updated_at: new Date().toISOString(),
+      cookies: text,
+    });
+  } catch {
+    /* cookie state is an optimization; never fail a job over it */
   }
 }
 
@@ -154,6 +195,8 @@ export async function fetchMetadata(config, url) {
     result = await runCommand(bins.ytdlp, args, { timeoutMs: config.downloadTimeout });
   } catch (error) {
     throw friendlyYtdlpError(error, config);
+  } finally {
+    await persistCookies(config);
   }
   const line = result.stdout
     .split("\n")
@@ -288,6 +331,8 @@ export async function downloadAudio(config, job) {
     result = await runCommand(bins.ytdlp, args, { timeoutMs: config.downloadTimeout });
   } catch (error) {
     throw friendlyYtdlpError(error, config);
+  } finally {
+    await persistCookies(config);
   }
   const reported = result.stdout
     .split("\n")
