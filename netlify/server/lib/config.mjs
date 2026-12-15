@@ -93,6 +93,7 @@ export function makeConfig(serverDir) {
     },
     ytdlpExtractorArgs: process.env.YTDLP_EXTRACTOR_ARGS || "",
     ytdlpCookiesB64: process.env.YTDLP_COOKIES_B64 || "",
+    ytdlpProxy: process.env.YTDLP_PROXY || process.env.HTTPS_PROXY || "",
     ytdlpUserAgent: process.env.YTDLP_USER_AGENT || "",
     ytdlpBin: process.env.YTDLP_BIN || "",
     ffmpegBin: process.env.FFMPEG_BIN || "",

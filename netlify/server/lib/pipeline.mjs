@@ -99,6 +99,7 @@ function ytdlpBaseArgs(config, bins, extractorArgs = "") {
     "--js-runtimes",
     `node:${process.execPath}`,
   ];
+  if (config.ytdlpProxy) args.push("--proxy", config.ytdlpProxy);
   if (config.ytdlpCookiesB64) {
     args.push("--cookies", join(config.workRoot, "cookies.txt"));
   }
@@ -108,7 +109,7 @@ function ytdlpBaseArgs(config, bins, extractorArgs = "") {
   return args;
 }
 
-async function prepareCookies(config) {
+export async function prepareCookies(config) {
   if (!config.ytdlpCookiesB64) return;
   const path = join(config.workRoot, "cookies.txt");
   try {
@@ -125,17 +126,21 @@ function friendlyYtdlpError(error) {
     return new PipelineError("TIMEOUT", "The YouTube download timed out. Try again or use a shorter video.", 504);
   }
   const text = `${error.stderr || ""}\n${error.message || ""}`;
+  let failure;
   if (/Sign in to confirm|not a bot|cookies/i.test(text)) {
-    return new PipelineError(
+    failure = new PipelineError(
       "DOWNLOAD_FAILED",
       "YouTube asked this server to sign in. Set YTDLP_COOKIES_B64 in Netlify environment variables and redeploy.",
       502,
     );
+  } else if (/Private video|Video unavailable|age-restricted|members-only/i.test(text)) {
+    failure = new PipelineError("DOWNLOAD_FAILED", "That video is private, unavailable, or age-restricted.", 502);
+  } else {
+    failure = new PipelineError("DOWNLOAD_FAILED", `yt-dlp could not download the video. ${tail(text, 900)}`, 502);
   }
-  if (/Private video|Video unavailable|age-restricted|members-only/i.test(text)) {
-    return new PipelineError("DOWNLOAD_FAILED", "That video is private, unavailable, or age-restricted.", 502);
-  }
-  return new PipelineError("DOWNLOAD_FAILED", `yt-dlp could not download the video. ${tail(text, 900)}`, 502);
+  // Keep the raw tool output in the job log; the public message stays friendly.
+  failure.detail = tail(text, 8000);
+  return failure;
 }
 
 export async function fetchMetadata(config, url) {

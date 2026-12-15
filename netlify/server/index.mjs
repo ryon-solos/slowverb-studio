@@ -37,8 +37,8 @@ import {
 } from "./lib/jobs.mjs";
 import { InputError, validateYouTubeUrl } from "./lib/youtube.mjs";
 import { OverlayError, validateOverlays } from "./lib/overlays.mjs";
-import { ensureLocal } from "./lib/pipeline.mjs";
-import { probeDuration } from "./lib/process.mjs";
+import { ensureLocal, prepareCookies } from "./lib/pipeline.mjs";
+import { probeDuration, runCommand, tail } from "./lib/process.mjs";
 import { getBuffer } from "./lib/storage.mjs";
 import { contentDisposition, inlineDisposition } from "./lib/youtube.mjs";
 
@@ -581,6 +581,62 @@ async function route(req, url, context) {
   if (pathname === "/openapi.json" && (method === "GET" || method === "HEAD")) {
     const response = await readAsset(openapiPath(config), "application/json; charset=utf-8");
     return response || plainError("OPENAPI_MISSING", "The API schema is unavailable in this deploy.", 500);
+  }
+
+  // Temporary, token-protected yt-dlp probe for diagnosing datacenter-IP
+  // challenges. Inert unless DIAG_TOKEN is set.
+  if (pathname === "/diagnostics/ytdlp" && (method === "GET" || method === "HEAD")) {
+    const expected = process.env.DIAG_TOKEN || "";
+    if (!expected || url.searchParams.get("token") !== expected) {
+      return plainError("NOT_FOUND", "No such endpoint.", 404, "GET /guide");
+    }
+    const target = url.searchParams.get("url") || "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+    try {
+      validateYouTubeUrl(target);
+    } catch {
+      return plainError("INVALID_URL", "Use a single YouTube video URL.", 400, "GET /diagnostics/ytdlp");
+    }
+    const client = (url.searchParams.get("client") || "").replace(/[^a-z0-9_,.-]/gi, "");
+    const bins = await ensureBinaries(config);
+    await prepareCookies(config);
+    const args = [
+      "--no-playlist",
+      "--no-warnings",
+      "--skip-download",
+      "--simulate",
+      "--verbose",
+      "--socket-timeout",
+      "20",
+      "--retries",
+      "1",
+      "--js-runtimes",
+      `node:${process.execPath}`,
+      "--dump-single-json",
+    ];
+    if (config.ytdlpProxy) args.push("--proxy", config.ytdlpProxy);
+    if (config.ytdlpCookiesB64) args.push("--cookies", `${config.workRoot}/cookies.txt`);
+    if (client) args.push("--extractor-args", `youtube:player_client=${client}`);
+    args.push(target);
+    const result = await runCommand(bins.ytdlp, args, { timeoutMs: 90_000, allowFailure: true });
+    const stderr = tail(result.stderr, 12_000);
+    const stdout = tail(result.stdout, 4_000);
+    const ok = result.code === 0;
+    return json(
+      envelope({
+        ok,
+        data: {
+          client: client || "default",
+          exit_code: result.code,
+          cookies: Boolean(config.ytdlpCookiesB64),
+          proxy: Boolean(config.ytdlpProxy),
+          stdout,
+          stderr,
+        },
+        error: ok ? null : { code: "DIAG_FAILED", message: "yt-dlp exited nonzero; inspect data.stderr." },
+        next_action: "GET /health",
+      }),
+      ok ? 200 : 502,
+    );
   }
 
   if (pathname === "/jobs" || pathname === "/jobs/") {

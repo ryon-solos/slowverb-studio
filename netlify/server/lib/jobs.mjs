@@ -211,7 +211,8 @@ function begin(config, job, kind, context, task) {
     .then(task)
     .catch(async (error) => {
       const stderr = error.stderr ? `\nstderr:\n${tail(error.stderr, 4000)}` : "";
-      await appendLog(config, job, `${kind} error: ${error.stack || error.message || error}${stderr}`).catch(() => {});
+      const detail = error.detail ? `\ndetail:\n${error.detail}` : "";
+      await appendLog(config, job, `${kind} error: ${error.stack || error.message || error}${stderr}${detail}`).catch(() => {});
       const fallback = kind === "compose" ? "COMPOSE_FAILED" : kind === "process" ? "AUDIO_PROCESS_FAILED" : "DOWNLOAD_FAILED";
       await markFailed(config, job, error, fallback).catch(() => {});
     })
