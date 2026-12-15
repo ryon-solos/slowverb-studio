@@ -1657,7 +1657,7 @@
       runAction("fetch", async () => {
         if (useYt) {
           const url = $("urlInput").value.trim();
-          if (!url) { toast("Paste a YouTube URL first.", "err"); return; }
+          if (!url) { toast("Paste a YouTube URL or select an audio file first.", "err"); return; }
           const body = await api("/jobs", { method: "POST", body: { url } });
           applyJob(body);
           toast("Fetching audio and thumbnail from YouTube; this pane updates when ready.", "ok");

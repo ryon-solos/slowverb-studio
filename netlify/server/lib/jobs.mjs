@@ -149,9 +149,9 @@ export function nextAction(job) {
       : "Preparing the sound preview…";
   }
   if (job.status === "awaiting_review") return "Listen to the preview, then approve when it sounds right.";
-  if (job.status === "approved") return "Add text in pane 3, then compose the MP4.";
-  if (job.status === "composing") return "Rendering the final MP4…";
-  if (job.status === "ready") return "Download the MP4 from pane 4.";
+  if (job.status === "approved") return "Delete job and start over.";
+  if (job.status === "composing") return "Delete job and start over.";
+  if (job.status === "ready") return "Download MP4, then delete job.";
   if (job.status === "failed") {
     if (job.approved_at) return "Retry the render, or start over.";
     if (job.files?.audio) return "Retry the sound preview, or start over.";
@@ -242,6 +242,27 @@ async function runInitial(config, job) {
   await appendLog(config, job, `fetch: start file=${job.url}`);
   const bins = await ensureBinaries(config);
 
+
+  // Determine if this is a YouTube URL or a direct file upload.
+  const isYouTube = job.url && String(job.url).trim().startsWith("http");
+
+  if (isYouTube) {
+    // YouTube link mode
+    const canonicalUrl = validateYouTubeUrl(job.url);
+    const meta = await fetchMetadata(config, canonicalUrl);
+    job.title = meta.title;
+    job.duration = meta.duration;
+    await appendLog(config, job, \`fetch: ok title='\${meta.title}' duration=\${meta.duration.toFixed(3)}s\`);
+    await persist(job);
+    await fetchThumbnail(config, job, meta);
+    await appendLog(config, job, "thumbnail: ok");
+    await persist(job);
+    await downloadAudio(config, job);
+    await appendLog(config, job, "audio: downloaded");
+    job.status = "fetched";
+    job.stage = "processing_audio";
+    await persist(job);
+  } else {
   // Probe duration from the uploaded audio source already stored in Blobs.
   const input = await ensureLocal(config, job.id, "audio.source");
   const duration = await probeDuration(bins.ffmpeg, input);

@@ -465,7 +465,7 @@ async function healthResponse() {
             message: `Missing or non-executable: ${missing.join(", ")}.`,
           },
       next_action: ok
-        ? "Ready. Upload an audio file to start."
+        ? "Ready. Upload audio or paste a YouTube link to start"
         : "The server tools are unavailable; redeploy or check the logs.",
     }),
     ok ? 200 : 503,
@@ -516,7 +516,7 @@ async function route(req, url, context) {
           data: { jobs, count: jobs.length },
           next_action: jobs.length
             ? "Open the studio to continue a job."
-            : "Upload an audio file to start.",
+            : "Upload audio or paste a YouTube link to start",
         }),
       );
     }
