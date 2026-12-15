@@ -583,6 +583,54 @@ async function route(req, url, context) {
     return response || plainError("OPENAPI_MISSING", "The API schema is unavailable in this deploy.", 500);
   }
 
+  if ((pathname === "/docs" || pathname === "/redoc") && (method === "GET" || method === "HEAD")) {
+    if (pathname === "/redoc") {
+      return Response.redirect(new URL("/docs", url), 302);
+    }
+    const page = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SlowVerb Studio API</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#0d0b14;color:#ece9f5;font:16px/1.55 system-ui,sans-serif}main{max-width:900px;margin:0 auto;padding:48px 24px 72px}h1{font-size:2rem;margin:0 0 .4rem}h2{margin-top:2rem;font-size:1.15rem}p{color:#b9b2cc}a{color:#b69cff}table{width:100%;border-collapse:collapse;margin-top:1.2rem;font-size:.94rem}th,td{text-align:left;padding:.6rem .7rem;border-bottom:1px solid #2a2438}th{color:#9e96b5;font-weight:600}code{background:#1b1626;border:1px solid #2a2438;border-radius:6px;padding:.1rem .35rem;font-size:.9em}.muted{font-size:.9rem}
+</style>
+</head>
+<body><main>
+<h1>SlowVerb Studio API</h1>
+<p>Same-origin JSON API for one YouTube video → slowed + reverbed 1920×1080 MP4. Every JSON response uses <code>{ok, job_id, status, data, error, next_action}</code>.</p>
+<p class="muted"><a href="/guide">Full agent guide</a> · <a href="/openapi.json">OpenAPI 3.1 schema</a> · <a href="/health">Health</a></p>
+<table>
+<thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td>POST</td><td><code>/jobs</code></td><td>Fetch thumbnail + audio, run the default audio pass</td></tr>
+<tr><td>GET</td><td><code>/jobs</code></td><td>Recent jobs</td></tr>
+<tr><td>GET</td><td><code>/jobs/{id}</code></td><td>Full state and the authoritative <code>next_action</code></td></tr>
+<tr><td>POST</td><td><code>/jobs/{id}/process-audio</code></td><td>Re-render with new <code>slow</code> / <code>reverb</code></td></tr>
+<tr><td>POST</td><td><code>/jobs/{id}/approve-audio</code></td><td>Required checkpoint before compose</td></tr>
+<tr><td>POST</td><td><code>/jobs/{id}/compose</code></td><td>Encode the MP4 with optional timed overlays</td></tr>
+<tr><td>GET</td><td><code>/jobs/{id}/preview</code></td><td>Inline MP4 stream (HTTP Range)</td></tr>
+<tr><td>GET</td><td><code>/jobs/{id}/download</code></td><td>Attachment MP4 (HTTP Range)</td></tr>
+<tr><td>GET</td><td><code>/jobs/{id}/audio</code></td><td>Processed MP3 for review</td></tr>
+<tr><td>GET</td><td><code>/jobs/{id}/thumbnail</code></td><td>Source thumbnail JPEG</td></tr>
+<tr><td>DELETE</td><td><code>/jobs/{id}</code></td><td>Remove job state and media</td></tr>
+<tr><td>GET</td><td><code>/health</code></td><td>FFmpeg / yt-dlp readiness</td></tr>
+</tbody>
+</table>
+<h2>Async flow</h2>
+<p><code>POST /jobs</code>, <code>process-audio</code>, and <code>compose</code> return before the heavy work finishes. Poll <code>GET /jobs/{id}</code> until <code>awaiting_review</code>, <code>ready</code>, or <code>failed</code>, then follow <code>next_action</code>.</p>
+</main></body></html>`;
+    return new Response(method === "HEAD" ? null : page, {
+      status: 200,
+      headers: {
+        ...SECURITY_HEADERS,
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+      },
+    });
+  }
+
   if (pathname === "/jobs" || pathname === "/jobs/") {
     if (method === "GET") {
       const { limit, status } = parseListQuery(url);

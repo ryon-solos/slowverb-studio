@@ -619,7 +619,7 @@
     </main>
 
     <footer class="footer">
-      <span>Local workspace · SQLite jobs · FFmpeg pipeline · no auto-publish</span>
+      <span id="backendNote">Netlify Server · Blob-backed jobs · FFmpeg pipeline · no auto-publish</span>
       <div class="footer-links">
         <a href="/guide" target="_blank" rel="noreferrer">AGENTS.md guide</a>
         <a href="/docs" target="_blank" rel="noreferrer">API docs</a>
@@ -1505,6 +1505,10 @@
     });
 
     // Boot ---------------------------------------------------------------------
+
+    if (["localhost", "127.0.0.1", "::1"].includes(location.hostname)) {
+      $("backendNote").textContent = "Local workspace · FFmpeg pipeline · no auto-publish";
+    }
 
     checkHealth();
     refreshSliderLabels();
