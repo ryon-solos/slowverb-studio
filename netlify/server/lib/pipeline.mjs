@@ -93,6 +93,11 @@ function ytdlpBaseArgs(config, bins, extractorArgs = "") {
     "3",
     "--ffmpeg-location",
     bins.ffmpeg,
+    // yt-dlp enables only Deno by default. The server ships Node, so point it
+    // at the running Node binary; without a JS runtime YouTube falls back to a
+    // reduced client set that is challenged much more often.
+    "--js-runtimes",
+    `node:${process.execPath}`,
   ];
   if (config.ytdlpCookiesB64) {
     args.push("--cookies", join(config.workRoot, "cookies.txt"));
