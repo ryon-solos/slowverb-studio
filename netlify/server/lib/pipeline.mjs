@@ -109,7 +109,7 @@ function ytdlpBaseArgs(config, bins, extractorArgs = "") {
   return args;
 }
 
-export async function prepareCookies(config) {
+async function prepareCookies(config) {
   if (!config.ytdlpCookiesB64) return;
   const path = join(config.workRoot, "cookies.txt");
   try {
@@ -121,7 +121,7 @@ export async function prepareCookies(config) {
   }
 }
 
-function friendlyYtdlpError(error) {
+function friendlyYtdlpError(error, config) {
   if (error instanceof TimeoutError || error.name === "TimeoutError") {
     return new PipelineError("TIMEOUT", "The YouTube download timed out. Try again or use a shorter video.", 504);
   }
@@ -130,7 +130,9 @@ function friendlyYtdlpError(error) {
   if (/Sign in to confirm|not a bot|cookies/i.test(text)) {
     failure = new PipelineError(
       "DOWNLOAD_FAILED",
-      "YouTube asked this server to sign in. Set YTDLP_COOKIES_B64 in Netlify environment variables and redeploy.",
+      config?.ytdlpCookiesB64
+        ? "YouTube rejected the saved session. Refresh YTDLP_COOKIES_B64 in Netlify and redeploy."
+        : "YouTube asked this server to sign in. Set YTDLP_COOKIES_B64 in Netlify environment variables and redeploy.",
       502,
     );
   } else if (/Private video|Video unavailable|age-restricted|members-only/i.test(text)) {
@@ -151,7 +153,7 @@ export async function fetchMetadata(config, url) {
   try {
     result = await runCommand(bins.ytdlp, args, { timeoutMs: config.downloadTimeout });
   } catch (error) {
-    throw friendlyYtdlpError(error);
+    throw friendlyYtdlpError(error, config);
   }
   const line = result.stdout
     .split("\n")
@@ -285,7 +287,7 @@ export async function downloadAudio(config, job) {
   try {
     result = await runCommand(bins.ytdlp, args, { timeoutMs: config.downloadTimeout });
   } catch (error) {
-    throw friendlyYtdlpError(error);
+    throw friendlyYtdlpError(error, config);
   }
   const reported = result.stdout
     .split("\n")

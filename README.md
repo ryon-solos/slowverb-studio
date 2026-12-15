@@ -185,12 +185,14 @@ rate-limit rules.
 
 ## Hosted configuration
 
-Set these in Netlify with the **Functions** scope; they are optional unless
-noted. Defaults live in `netlify/server/lib/config.mjs`.
+Set these in Netlify with the default **Builds, Functions, and Runtime** scopes;
+they are optional unless noted. Defaults live in
+`netlify/server/lib/config.mjs`.
 
 | Variable | Default | Notes |
 |---|---|---|
-| `YTDLP_COOKIES_B64` | unset | Base64 of a Netscape `cookies.txt`; use when YouTube asks the datacenter IP to sign in |
+| `YTDLP_COOKIES_B64` | unset | Base64 of a Netscape `cookies.txt`; required when YouTube challenges the datacenter IP |
+| `YTDLP_PROXY` | unset | Proxy URL for yt-dlp, e.g. a residential proxy; alternative to cookies |
 | `YTDLP_EXTRACTOR_ARGS` | unset | Raw value passed to yt-dlp `--extractor-args` (advanced) |
 | `YTDLP_USER_AGENT` | unset | Override yt-dlp's user agent |
 | `FFMPEG_BIN` / `YTDLP_BIN` | bundled | Optional executable overrides; not needed on Netlify |
@@ -228,11 +230,49 @@ seconds to drain when an instance is replaced or a deploy rolls out.
 
 ### YouTube reliability
 
-YouTube may block datacenter IPs with “Sign in to confirm you're not a bot.”
-This is the main hosted risk. Set `YTDLP_COOKIES_B64` from a signed-in browser's
-Netscape cookie export, redeploy, and retry. Cookies expire; update the variable
-when downloads start failing. `GET /health` only checks the binaries, not
-whether YouTube will accept a request.
+YouTube challenges anonymous requests from datacenter IPs with “Sign in to
+confirm you're not a bot.” Netlify's `cmh` and `fra` egress ranges are both
+affected, and every yt-dlp player client fails without a session. The fix is a
+signed-in cookie jar in `YTDLP_COOKIES_B64` (or a residential proxy in
+`YTDLP_PROXY`).
+
+Use a dedicated Google account for the session. Export only `youtube.com`
+cookies, set the secret, and redeploy:
+
+```bash
+# 1. Export the browser jar (Chrome profile "Default" shown).
+./netlify/server/bin/yt-dlp --cookies-from-browser chrome:Default \
+  --cookies /tmp/yt-all.txt --skip-download --simulate \
+  'https://www.youtube.com/watch?v=jNQXAC9IVRw'
+
+# 2. Keep only youtube.com rows, base64, and set the Netlify secret.
+python3 - <<'PY'
+src, out = "/tmp/yt-all.txt", "/tmp/yt-youtube.txt"
+keep = []
+for line in open(src, encoding="utf-8", errors="replace"):
+    if line.startswith("#") and not line.startswith("#HttpOnly_"):
+        if line.strip() == "" or line.startswith(("# Netscape", "# https", "# This file")):
+            keep.append(line)
+        continue
+    parts = line.lstrip("#HttpOnly_").rstrip("\n").split("\t")
+    if len(parts) >= 7 and parts[0].endswith("youtube.com"):
+        keep.append(line)
+open(out, "w", encoding="utf-8").write("".join(keep))
+PY
+B64=$(base64 -w0 /tmp/yt-youtube.txt)
+npx netlify-cli env:set YTDLP_COOKIES_B64 "$B64" --context production --secret
+rm -f /tmp/yt-all.txt /tmp/yt-youtube.txt
+
+# 3. Redeploy so the server process sees the new variable.
+git commit --allow-empty -m "Refresh YouTube session" && git push
+```
+
+The cookie jar is an account credential: keep it out of git and shell history,
+and revoke it by signing out the session or changing the account password.
+Cookies eventually expire or get rotated; if jobs start failing with
+`DOWNLOAD_FAILED` and the message says the session was rejected, repeat the
+export and redeploy. `GET /health` only checks the binaries, not whether YouTube
+will accept a request.
 
 ## Python reference app
 
