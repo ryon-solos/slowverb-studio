@@ -21,6 +21,8 @@ import {
   setJSON,
 } from "./storage.mjs";
 import { PipelineError } from "./pipeline.mjs";
+import { validateYouTubeUrl } from "./youtube.mjs";
+import { fetchMetadata, fetchThumbnail, downloadAudio } from "./pipeline.mjs";
 import { probeDuration, runCommand, tail } from "./process.mjs";
 
 const jobs = new Map();
