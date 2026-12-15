@@ -103,7 +103,12 @@ def can_transition(from_status: str, to_status: str) -> bool:
 
 
 def _encode(field: str, value):
-    if field in ("reverb", "overlays"):
+    if field == "reverb":
+        if hasattr(value, "model_dump"):
+            value = value.model_dump()
+        if value is not None and not isinstance(value, str):
+            return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    if field in ("overlays",):
         if hasattr(value, "model_dump"):
             value = value.model_dump()
         if value is not None and not isinstance(value, str):
@@ -137,10 +142,8 @@ def _new_job_id(conn: sqlite3.Connection) -> str:
 def create_job(url: str) -> dict:
     now = utc_now_iso()
     default_reverb = {
-        "in_gain": settings.default_in_gain,
-        "out_gain": settings.default_out_gain,
-        "delays": list(settings.default_delays),
-        "decays": list(settings.default_decays),
+        "reverb": settings.reverb,
+        "bass": settings.bass,
     }
     with _connect() as conn:
         job_id = _new_job_id(conn)

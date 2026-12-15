@@ -1,20 +1,11 @@
 /* SlowVerb Studio — Netlify Server handler.
  *
- * The public API is intentionally identical to the original FastAPI app:
- * the same paths, the same {ok, job_id, status, data, error, next_action}
- * envelope, and the same seven statuses. Long-running fetch/audio/compose
- * work runs after the response through context.waitUntil(), while job state
- * and media live in Netlify Blobs.
+ * The browser studio is the only public surface. Its same-origin requests use
+ * a compact {ok, job_id, status, data, error, next_action} envelope. Heavy
+ * fetch/audio/compose work runs after the response through context.waitUntil(),
+ * while job state and media live in Netlify Blobs.
  */
-import { readFile } from "node:fs/promises";
-
-import {
-  agentsPath,
-  binariesPresent,
-  ensureBinaries,
-  makeConfig,
-  openapiPath,
-} from "./lib/config.mjs";
+import { binariesPresent, ensureBinaries, makeConfig } from "./lib/config.mjs";
 import {
   activeJob,
   approveAudio,
@@ -58,7 +49,7 @@ const JSON_HEADERS = {
 };
 
 const MEDIA_SUFFIXES = ["/preview", "/download", "/audio", "/thumbnail"];
-const EXEMPT_PATHS = new Set(["/", "/health", "/guide", "/openapi.json"]);
+const EXEMPT_PATHS = new Set(["/", "/health"]);
 const JOB_STATUSES = new Set([
   "created",
   "fetched",
@@ -114,12 +105,12 @@ function envelope({
   status = null,
   data = {},
   error = null,
-  next_action = "GET /guide",
+  next_action = "Continue in the studio.",
 }) {
   return { ok, job_id, status, data, error, next_action };
 }
 
-function plainError(code, message, status, nextAction = "GET /guide", headers = {}) {
+function plainError(code, message, status, nextAction = "Check the message and try again.", headers = {}) {
   return json(
     envelope({
       ok: false,
@@ -146,10 +137,7 @@ function jobError(job, code, message, status, nextAction = null) {
 }
 
 function busyResponse(job = null, { status = 503, compose = false } = {}) {
-  let nextAction;
-  if (job && compose) nextAction = `GET /jobs/${job.id} then retry POST /jobs/${job.id}/compose`;
-  else if (job) nextAction = `GET /jobs/${job.id} then retry the same request`;
-  else nextAction = "Wait a few seconds, then retry POST /jobs.";
+  const nextAction = "Wait a few seconds, then try again.";
   return json(
     envelope({
       ok: false,
@@ -171,7 +159,7 @@ function methodNotAllowed(allowed) {
     "METHOD_NOT_ALLOWED",
     "Method not allowed for this path.",
     405,
-    "GET /guide",
+    "Use the studio controls.",
     { Allow: allowed.join(", ") },
   );
 }
@@ -212,10 +200,6 @@ function asNumber(value, label, min, max, { integer = false } = {}) {
   return number;
 }
 
-function clone(value) {
-  return JSON.parse(JSON.stringify(value));
-}
-
 async function readJson(req, { optional = false } = {}) {
   const text = await req.text();
   if (!text.trim()) {
@@ -235,55 +219,25 @@ async function readJson(req, { optional = false } = {}) {
   return value;
 }
 
-function parseReverb(raw, defaults) {
-  if (raw === undefined) return clone(defaults);
-  if (!isPlainObject(raw)) {
-    throw new InputError("INVALID_PARAMS", "reverb must be an object.", 422);
-  }
-  assertKeys(raw, new Set(["in_gain", "out_gain", "delays", "decays"]), "reverb");
-
-  const inGain = has(raw, "in_gain")
-    ? asNumber(raw.in_gain, "reverb.in_gain", 0, 1)
-    : defaults.in_gain;
-  const outGain = has(raw, "out_gain")
-    ? asNumber(raw.out_gain, "reverb.out_gain", 0, 1)
-    : defaults.out_gain;
-
-  const delays = has(raw, "delays")
-    ? raw.delays
-    : clone(defaults.delays);
-  const decays = has(raw, "decays")
-    ? raw.decays
-    : clone(defaults.decays);
-
-  if (!Array.isArray(delays) || delays.length < 1 || delays.length > 4) {
-    throw new InputError("INVALID_PARAMS", "reverb.delays must have between 1 and 4 values.", 422);
-  }
-  if (!Array.isArray(decays) || decays.length < 1 || decays.length > 4) {
-    throw new InputError("INVALID_PARAMS", "reverb.decays must have between 1 and 4 values.", 422);
-  }
-  if (delays.length !== decays.length) {
-    throw new InputError("INVALID_PARAMS", "reverb.delays and reverb.decays must have the same length.", 422);
-  }
-
-  return {
-    in_gain: inGain,
-    out_gain: outGain,
-    delays: delays.map((value, index) => asNumber(value, `reverb.delays[${index}]`, 0, 5000, { integer: true })),
-    decays: decays.map((value, index) => asNumber(value, `reverb.decays[${index}]`, 0, 1)),
-  };
-}
-
 function parseProcessBody(raw) {
   if (raw === undefined) {
-    return { slow: config.defaultSlow, reverb: clone(config.defaultReverb) };
+    return {
+      slow: config.defaultSlow,
+      reverb: config.defaultReverb,
+      bass: config.defaultBass,
+    };
   }
-  assertKeys(raw, new Set(["slow", "reverb"]));
+  assertKeys(raw, new Set(["slow", "reverb", "bass"]));
   return {
     slow: has(raw, "slow")
       ? asNumber(raw.slow, "slow", 0.5, 1)
       : config.defaultSlow,
-    reverb: parseReverb(has(raw, "reverb") ? raw.reverb : undefined, config.defaultReverb),
+    reverb: has(raw, "reverb")
+      ? asNumber(raw.reverb, "reverb", 0, 100, { integer: true })
+      : config.defaultReverb,
+    bass: has(raw, "bass")
+      ? asNumber(raw.bass, "bass", 0, 10, { integer: true })
+      : config.defaultBass,
   };
 }
 
@@ -362,8 +316,6 @@ function applyLimits(req, url, context) {
   const media = MEDIA_SUFFIXES.some((suffix) => path.endsWith(suffix));
   const exempt =
     EXEMPT_PATHS.has(path) ||
-    path.startsWith("/docs") ||
-    path.startsWith("/redoc") ||
     path.startsWith("/static") ||
     media;
   const ip = clientIp(req, context);
@@ -388,7 +340,7 @@ function applyLimits(req, url, context) {
         "RATE_LIMITED",
         "Job creation limit reached (20/hour).",
         429,
-        `Wait ${result.retry}s before POST /jobs again.`,
+        `Wait ${result.retry}s before starting another job.`,
         { "Retry-After": String(result.retry) },
       );
     }
@@ -466,10 +418,10 @@ function mediaResponse(req, data, { contentType, disposition = null }) {
   });
 }
 
-async function serveMedia(req, jobId, names, contentType, { download = false } = {}) {
+async function serveMedia(req, jobId, names, contentType, { download = false, filenameExt = "mp4" } = {}) {
   const job = await loadJob(jobId);
   if (!job) {
-    return plainError("JOB_NOT_FOUND", "No job with that id.", 404, "GET /jobs or POST /jobs");
+    return plainError("JOB_NOT_FOUND", "No job with that id.", 404, "Start a new job from the studio.");
   }
   let data = null;
   for (const name of names) {
@@ -480,9 +432,9 @@ async function serveMedia(req, jobId, names, contentType, { download = false } =
     return fileNotFound(job, `Requested media does not exist yet.`, 404);
   }
   const disposition = download
-    ? contentDisposition(job.title)
+    ? contentDisposition(job.title, filenameExt)
     : job.title
-      ? inlineDisposition(job.title)
+      ? inlineDisposition(job.title, filenameExt)
       : null;
   return mediaResponse(req, data, { contentType, disposition });
 }
@@ -514,34 +466,17 @@ async function healthResponse() {
             message: `Missing or non-executable: ${missing.join(", ")}.`,
           },
       next_action: ok
-        ? 'POST /jobs {"url":"https://www.youtube.com/watch?v=VIDEO_ID"}'
-        : "Install FFmpeg and yt-dlp, then restart; see README.",
+        ? "Ready. Paste a YouTube link to start."
+        : "The server tools are unavailable; redeploy or check the logs.",
     }),
     ok ? 200 : 503,
   );
 }
 
-async function readAsset(path, contentType) {
-  if (!path) return null;
-  try {
-    const data = await readFile(path);
-    return new Response(data, {
-      status: 200,
-      headers: {
-        ...SECURITY_HEADERS,
-        "Content-Type": contentType,
-        "Cache-Control": "no-store",
-      },
-    });
-  } catch {
-    return null;
-  }
-}
-
 async function getJobOrError(jobId) {
   const job = await loadJob(jobId);
   if (!job) {
-    return { response: plainError("JOB_NOT_FOUND", "No job with that id.", 404, "GET /jobs or POST /jobs") };
+    return { response: plainError("JOB_NOT_FOUND", "No job with that id.", 404, "Start a new job from the studio.") };
   }
   await maybeRecover(config, job);
   return { job };
@@ -550,7 +485,7 @@ async function getJobOrError(jobId) {
 async function resolvedDuration(job) {
   if (Number(job.processed_duration) > 0) return Number(job.processed_duration);
   const bins = await ensureBinaries(config);
-  const input = await ensureLocal(config, job.id, "processed.mp3");
+  const input = await ensureLocal(config, job.id, "processed.wav");
   return probeDuration(bins.ffmpeg, input);
 }
 
@@ -559,76 +494,8 @@ async function route(req, url, context) {
   const method = req.method.toUpperCase();
   const parts = pathname.replace(/^\/+|\/+$/g, "").split("/").filter(Boolean);
 
-  if (method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        ...SECURITY_HEADERS,
-        Allow: "GET, HEAD, POST, DELETE, OPTIONS",
-        "Access-Control-Allow-Methods": "GET, HEAD, POST, DELETE, OPTIONS",
-        "Access-Control-Allow-Headers": "Content-Type",
-      },
-    });
-  }
-
   if (pathname === "/health" && (method === "GET" || method === "HEAD")) {
     return healthResponse();
-  }
-  if (pathname === "/guide" && (method === "GET" || method === "HEAD")) {
-    const response = await readAsset(agentsPath(config), "text/markdown; charset=utf-8");
-    return response || plainError("GUIDE_MISSING", "The guide is unavailable in this deploy.", 500);
-  }
-  if (pathname === "/openapi.json" && (method === "GET" || method === "HEAD")) {
-    const response = await readAsset(openapiPath(config), "application/json; charset=utf-8");
-    return response || plainError("OPENAPI_MISSING", "The API schema is unavailable in this deploy.", 500);
-  }
-
-  if ((pathname === "/docs" || pathname === "/redoc") && (method === "GET" || method === "HEAD")) {
-    if (pathname === "/redoc") {
-      return Response.redirect(new URL("/docs", url), 302);
-    }
-    const page = `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SlowVerb Studio API</title>
-<style>
-:root{color-scheme:dark}body{margin:0;background:#0d0b14;color:#ece9f5;font:16px/1.55 system-ui,sans-serif}main{max-width:900px;margin:0 auto;padding:48px 24px 72px}h1{font-size:2rem;margin:0 0 .4rem}h2{margin-top:2rem;font-size:1.15rem}p{color:#b9b2cc}a{color:#b69cff}table{width:100%;border-collapse:collapse;margin-top:1.2rem;font-size:.94rem}th,td{text-align:left;padding:.6rem .7rem;border-bottom:1px solid #2a2438}th{color:#9e96b5;font-weight:600}code{background:#1b1626;border:1px solid #2a2438;border-radius:6px;padding:.1rem .35rem;font-size:.9em}.muted{font-size:.9rem}
-</style>
-</head>
-<body><main>
-<h1>SlowVerb Studio API</h1>
-<p>Same-origin JSON API for one YouTube video → slowed + reverbed 1920×1080 MP4. Every JSON response uses <code>{ok, job_id, status, data, error, next_action}</code>.</p>
-<p class="muted"><a href="/guide">Full agent guide</a> · <a href="/openapi.json">OpenAPI 3.1 schema</a> · <a href="/health">Health</a></p>
-<table>
-<thead><tr><th>Method</th><th>Path</th><th>Purpose</th></tr></thead>
-<tbody>
-<tr><td>POST</td><td><code>/jobs</code></td><td>Fetch thumbnail + audio, run the default audio pass</td></tr>
-<tr><td>GET</td><td><code>/jobs</code></td><td>Recent jobs</td></tr>
-<tr><td>GET</td><td><code>/jobs/{id}</code></td><td>Full state and the authoritative <code>next_action</code></td></tr>
-<tr><td>POST</td><td><code>/jobs/{id}/process-audio</code></td><td>Re-render with new <code>slow</code> / <code>reverb</code></td></tr>
-<tr><td>POST</td><td><code>/jobs/{id}/approve-audio</code></td><td>Required checkpoint before compose</td></tr>
-<tr><td>POST</td><td><code>/jobs/{id}/compose</code></td><td>Encode the MP4 with optional timed overlays</td></tr>
-<tr><td>GET</td><td><code>/jobs/{id}/preview</code></td><td>Inline MP4 stream (HTTP Range)</td></tr>
-<tr><td>GET</td><td><code>/jobs/{id}/download</code></td><td>Attachment MP4 (HTTP Range)</td></tr>
-<tr><td>GET</td><td><code>/jobs/{id}/audio</code></td><td>Processed MP3 for review</td></tr>
-<tr><td>GET</td><td><code>/jobs/{id}/thumbnail</code></td><td>Source thumbnail JPEG</td></tr>
-<tr><td>DELETE</td><td><code>/jobs/{id}</code></td><td>Remove job state and media</td></tr>
-<tr><td>GET</td><td><code>/health</code></td><td>FFmpeg / yt-dlp readiness</td></tr>
-</tbody>
-</table>
-<h2>Async flow</h2>
-<p><code>POST /jobs</code>, <code>process-audio</code>, and <code>compose</code> return before the heavy work finishes. Poll <code>GET /jobs/{id}</code> until <code>awaiting_review</code>, <code>ready</code>, or <code>failed</code>, then follow <code>next_action</code>.</p>
-</main></body></html>`;
-    return new Response(method === "HEAD" ? null : page, {
-      status: 200,
-      headers: {
-        ...SECURITY_HEADERS,
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
-      },
-    });
   }
 
   if (pathname === "/jobs" || pathname === "/jobs/") {
@@ -649,8 +516,8 @@ async function route(req, url, context) {
           ok: true,
           data: { jobs, count: jobs.length },
           next_action: jobs.length
-            ? "GET /jobs/{job_id} for details"
-            : 'POST /jobs {"url":"https://www.youtube.com/watch?v=VIDEO_ID"}',
+            ? "Open the studio to continue a job."
+            : "Paste a YouTube link to start.",
         }),
       );
     }
@@ -695,7 +562,7 @@ async function route(req, url, context) {
   }
 
   if (parts[0] !== "jobs" || parts.length < 2) {
-    return plainError("NOT_FOUND", "No such endpoint.", 404, "GET /guide");
+    return plainError("NOT_FOUND", "No such page.", 404, "Open / for the studio.");
   }
 
   const jobId = decodeJobId(parts[1]);
@@ -730,7 +597,7 @@ async function route(req, url, context) {
   }
 
   if (parts.length > 3) {
-    return plainError("NOT_FOUND", "No such endpoint.", 404, "GET /guide");
+    return plainError("NOT_FOUND", "No such page.", 404, "Open / for the studio.");
   }
 
   if (action === "process-audio") {
@@ -866,15 +733,15 @@ async function route(req, url, context) {
 
   if (action === "audio") {
     if (method !== "GET" && method !== "HEAD") return methodNotAllowed(["GET", "HEAD"]);
-    return serveMedia(req, jobId, ["processed.mp3", "audio.mp3"], "audio/mpeg");
+    return serveMedia(req, jobId, ["processed.wav"], "audio/wav", { filenameExt: "wav" });
   }
 
   if (action === "thumbnail") {
     if (method !== "GET" && method !== "HEAD") return methodNotAllowed(["GET", "HEAD"]);
-    return serveMedia(req, jobId, ["thumb.jpg"], "image/jpeg");
+    return serveMedia(req, jobId, ["thumb.jpg"], "image/jpeg", { filenameExt: "jpg" });
   }
 
-  return plainError("NOT_FOUND", "No such endpoint.", 404, "GET /guide");
+  return plainError("NOT_FOUND", "No such page.", 404, "Open / for the studio.");
 }
 
 export default async function handler(req, context = {}) {

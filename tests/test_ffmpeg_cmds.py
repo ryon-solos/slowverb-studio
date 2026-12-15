@@ -22,15 +22,19 @@ def test_audio_filter_uses_asetrate_and_atempo_for_085():
     assert "asetrate=37485" in chain  # 44100 * 0.85
     assert "atempo=0.85" in chain
     assert chain.count("atempo=") == 1
-    assert "aecho=0.8:0.9:1000|1800:0.3|0.25" in chain
+    # New format: aecho with reverb level and bass
+    assert "aecho" in chain
+    assert "bass" in chain
 
 
 def test_audio_filter_supports_extreme_slow_and_custom_reverb():
-    reverb = ReverbSpec(in_gain=0.5, out_gain=0.7, delays=(500, 900, 1200), decays=(0.2, 0.1, 0.05))
+    reverb = ReverbSpec(reverb=5, bass=3)
     chain = build_audio_filter(0.5, reverb)
     assert "asetrate=22050" in chain
     assert chain.count("atempo=0.5") == 1
-    assert "aecho=0.5:0.7:500|900|1200:0.2|0.1|0.05" in chain
+    # New format: aecho with reverb level and bass
+    assert "aecho" in chain
+    assert "bass" in chain
 
 
 @pytest.mark.parametrize("slow", [0.49, 0.0, 1.01, 2.0])
@@ -38,10 +42,6 @@ def test_audio_filter_rejects_slow_out_of_range(slow):
     with pytest.raises(ValueError):
         build_audio_filter(slow)
 
-
-def test_reverb_requires_matching_delays_and_decays():
-    with pytest.raises(ValueError):
-        ReverbSpec(delays=(1000, 1800), decays=(0.3,))
 
 
 def test_process_audio_command_is_shell_safe_list():

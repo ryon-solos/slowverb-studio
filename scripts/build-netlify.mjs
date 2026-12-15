@@ -100,7 +100,7 @@ async function verifyFfmpeg(path) {
     timeout: 30_000,
     maxBuffer: 32 * 1024 * 1024,
   });
-  for (const codec of ["libx264", "libmp3lame", "aac"]) {
+  for (const codec of ["libx264", "aac"]) {
     if (!encoders.includes(codec)) throw new Error(`FFmpeg is missing the ${codec} encoder`);
   }
   return stdout.split("\n")[0].trim();
@@ -177,11 +177,6 @@ async function stageAssets() {
   if (!existsSync(font)) {
     throw new Error(`missing font asset: ${font}`);
   }
-  const openapi = join(assetsDir, "openapi.json");
-  if (!existsSync(openapi)) {
-    throw new Error(`missing OpenAPI asset: ${openapi}`);
-  }
-  await copyFile(join(root, "AGENTS.md"), join(assetsDir, "AGENTS.md"));
 }
 
 async function buildStatic() {

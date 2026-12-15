@@ -156,24 +156,37 @@ export function presetToXY(preset, margin = 40) {
   return [pair[0].replaceAll("{margin}", String(margin)), pair[1].replaceAll("{margin}", String(margin))];
 }
 
-export function buildAudioFilter(slow, reverb, sampleRate = 44100) {
-  if (!(slow >= 0.5 && slow <= 1)) throw new Error("slow must be between 0.5 and 1.0.");
+export function buildAudioFilter({ slow = 0.85, reverb = 50, bass = 3, sampleRate = 48000 } = {}) {
+  const factor = Number(slow);
+  if (!(factor >= 0.5 && factor <= 1)) {
+    throw new Error("slow must be between 0.5 and 1.0.");
+  }
+  if (!Number.isInteger(Number(reverb)) || Number(reverb) < 0 || Number(reverb) > 100) {
+    throw new Error("reverb must be an integer between 0 and 100.");
+  }
+  if (!Number.isInteger(Number(bass)) || Number(bass) < 0 || Number(bass) > 10) {
+    throw new Error("bass must be an integer between 0 and 10.");
+  }
   if (sampleRate < 8000) throw new Error("sample_rate must be >= 8000.");
-  const pitched = Math.round(sampleRate * slow);
-  const reverbSpec = reverb || {};
-  const parts = [
-    `aresample=${sampleRate}`,
-    `asetrate=${pitched}`,
-    `aresample=${sampleRate}`,
-    `atempo=${fmtNum(Number(slow.toFixed(6)))}`,
-  ];
-  if (Array.isArray(reverbSpec.delays) && reverbSpec.delays.length) {
-    const delays = reverbSpec.delays.map((d) => Math.trunc(d)).join("|");
-    const decays = reverbSpec.decays.map((d) => fmtNum(Number(d))).join("|");
+
+  const parts = [`aresample=${sampleRate}`];
+  if (factor < 0.999999) {
     parts.push(
-      `aecho=${fmtNum(Number(reverbSpec.in_gain))}:${fmtNum(Number(reverbSpec.out_gain))}:${delays}:${decays}`,
+      `asetrate=${Math.round(sampleRate * factor)}`,
+      `aresample=${sampleRate}`,
+      `atempo=${fmtNum(Number(factor.toFixed(6)))}`,
     );
   }
+  if (Number(bass) > 0) {
+    // 0 is off, 10 is a +10 dB low shelf.
+    parts.push(`bass=g=${fmtNum(Number(bass))}:f=110:w=0.7`);
+  }
+  if (Number(reverb) > 0) {
+    // One simple wet level. 50% matches the old default echo character.
+    const decays = [0.006 * Number(reverb), 0.005 * Number(reverb)];
+    parts.push(`aecho=0.8:0.9:1000|1800:${decays.map((value) => fmtNum(Number(value.toFixed(4)))).join("|")}`);
+  }
+  parts.push("alimiter=limit=0.95");
   return parts.join(",");
 }
 
@@ -215,10 +228,10 @@ export function buildProcessAudioArgs({
   ffmpeg,
   input,
   output,
-  slow,
-  reverb,
-  sampleRate = 44100,
-  audioBitrate = "192k",
+  slow = 0.85,
+  reverb = 50,
+  bass = 3,
+  sampleRate = 48000,
   threads = 1,
 }) {
   return [
@@ -230,11 +243,11 @@ export function buildProcessAudioArgs({
     input,
     "-vn",
     "-af",
-    buildAudioFilter(slow, reverb, sampleRate),
+    buildAudioFilter({ slow, reverb, bass, sampleRate }),
     "-c:a",
-    "libmp3lame",
-    "-b:a",
-    audioBitrate,
+    "pcm_s16le",
+    "-ar",
+    String(Math.trunc(sampleRate)),
     "-threads",
     String(Math.max(1, Math.trunc(threads))),
     "-map_metadata",
@@ -256,7 +269,8 @@ export function buildComposeArgs({
   fps = 30,
   x264Preset = "veryfast",
   crf = 23,
-  audioBitrate = "192k",
+  audioBitrate = "256k",
+  sampleRate = 48000,
   threads = 2,
   fontFile = null,
 }) {
@@ -299,6 +313,8 @@ export function buildComposeArgs({
     "aac",
     "-b:a",
     audioBitrate,
+    "-ar",
+    String(Math.trunc(sampleRate)),
     "-shortest",
     "-movflags",
     "+faststart",

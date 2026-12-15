@@ -116,12 +116,7 @@
     }
     .statusline .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--violet); flex: none; }
     .statusline .job-meta { color: #cfd3e0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-    .statusline code {
-      margin-left: auto; font-family: var(--mono); font-size: 10.5px;
-      color: #aeb4c8; background: #0a0b10; border: 1px solid #202433;
-      border-radius: 7px; padding: 4px 8px; max-width: 100%;
-      overflow-wrap: anywhere;
-    }
+    .status-note { margin-left: auto; color: var(--muted); font-size: 11px; }
 
     .pipeline { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; padding-bottom: 20px; }
     .pane {
@@ -246,6 +241,7 @@
     .path-val { color: #979fb5; overflow-wrap: anywhere; }
 
     .slider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px 18px; }
+    .slider-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .slider-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
     .slider-label span:first-child { color: #c2c7d6; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
     .slider-label output { font-family: var(--mono); font-size: 11px; color: var(--violet); font-weight: 700; }
@@ -267,24 +263,15 @@
     input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #efeaff; border: 2px solid #8a68f5; }
     input[type="range"]:disabled { opacity: .45; cursor: not-allowed; }
 
-    .reverb-panel {
-      background: #0e1017; border: 1px solid var(--line); border-radius: 13px; padding: 13px;
-      display: flex; flex-direction: column; gap: 12px;
-    }
-    .reverb-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .reverb-title span { font-size: 10px; font-weight: 750; letter-spacing: .1em; text-transform: uppercase; color: #b5bbcd; }
-    .reverb-title em { font-style: normal; font-size: 9.5px; color: var(--muted-2); font-family: var(--mono); }
-    .tap-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
-    .tap-field label { display: block; margin-bottom: 4px; font-size: 9px; color: var(--muted-2); letter-spacing: .05em; text-transform: uppercase; }
-    .tap-field input { height: 33px; padding: 0 8px; font-size: 11px; }
-    .range-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 15px 18px; }
-
     .audio-box {
       display: flex; flex-direction: column; gap: 8px;
       background: #0e1017; border: 1px solid var(--line); border-radius: 13px; padding: 12px;
     }
     audio { width: 100%; height: 36px; filter: saturate(.85); color-scheme: dark; }
     .audio-caption { display: flex; justify-content: space-between; gap: 10px; font-size: 9.5px; color: var(--muted-2); font-family: var(--mono); }
+    .auto-status[data-tone="working"] { color: var(--amber); }
+    .auto-status[data-tone="ok"] { color: var(--green); }
+    .auto-status[data-tone="error"] { color: var(--red); }
     .checkpoint {
       display: flex; gap: 9px; align-items: flex-start;
       border: 1px solid rgba(245, 180, 95, .18); background: rgba(245, 180, 95, .04);
@@ -296,6 +283,27 @@
     .checkpoint.approved b { color: #bff7e5; }
     .checkpoint.approved .lock { color: var(--green); }
     .overlay-card.is-disabled { opacity: .62; }
+
+    .canvas-wrap { display: flex; flex-direction: column; gap: 7px; }
+    .canvas-stage {
+      position: relative; aspect-ratio: 16 / 9; overflow: hidden;
+      border: 1px solid var(--line); border-radius: 12px; background: #050608;
+    }
+    .canvas-stage img { display: block; width: 100%; height: 100%; object-fit: cover; }
+    .canvas-overlays { position: absolute; inset: 0; pointer-events: none; }
+    .canvas-overlay {
+      position: absolute; margin: 0; white-space: pre; line-height: 1.08;
+      font-family: "DejaVu Sans", Arial, sans-serif; font-weight: 700;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, .18);
+    }
+    .canvas-overlay.is-inactive { opacity: .16; }
+    .canvas-empty {
+      position: absolute; inset: 0; display: grid; place-items: center; padding: 18px;
+      color: var(--muted-2); font-size: 10.5px; text-align: center; line-height: 1.5;
+    }
+    .canvas-bar { display: flex; align-items: center; gap: 10px; }
+    .canvas-bar input[type="range"] { flex: 1; }
+    .canvas-bar output { min-width: 42px; text-align: right; font-family: var(--mono); font-size: 10px; color: var(--muted); }
 
     .overlay-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
     .overlay-toolbar .hint { flex: 1; }
@@ -387,13 +395,12 @@
       .top-actions { justify-content: flex-start; }
       .page-head { padding: 20px 0; }
       .pane { padding: 17px; border-radius: 15px; }
-      .slider-grid, .range-pair { grid-template-columns: 1fr; }
-      .tap-grid { grid-template-columns: 1fr 1fr; }
+      .slider-grid, .slider-grid.three { grid-template-columns: 1fr; }
       .fetch-row { flex-direction: column; }
       .fetch-row .btn { width: 100%; }
       .source { align-items: flex-start; }
       .source-img { width: 96px; }
-      .statusline code { margin-left: 0; width: 100%; }
+      .status-note { margin-left: 0; width: 100%; }
       .statusline .job-meta { width: calc(100% - 20px); }
       .overlay-grid { grid-template-columns: 1fr 1fr; }
       .download-row { flex-direction: column; }
@@ -426,13 +433,13 @@
         <p class="eyebrow">Four panes · one upload-ready MP4</p>
         <h1>Link in. <em>Slowed &amp; reverbed</em> video out.</h1>
       </div>
-      <p class="lede">A human-friendly studio and an agent-friendly JSON API. <strong>Every action</strong> is exposed as an endpoint, every response tells you the <strong>next_action</strong>, and nothing publishes without your review.</p>
+      <p class="lede">A private, four-step studio. Fetch a video, shape the sound, place your text, then download the finished MP4. <strong>Nothing publishes automatically.</strong></p>
     </section>
 
     <div class="statusline">
       <span class="dot" aria-hidden="true"></span>
       <span class="job-meta" id="jobMeta">No active job</span>
-      <code id="nextAction">POST /jobs {"url":"https://www.youtube.com/watch?v=..."}</code>
+      <span class="status-note" id="statusNote">Paste a link to start. The sound preview updates automatically.</span>
     </div>
 
     <div class="error-panel" id="errorPanel" role="alert" hidden>
@@ -454,7 +461,7 @@
           <div class="step-num">01</div>
           <div>
             <h2>Fetch the source</h2>
-            <p>Pull the best thumbnail and extract an MP3 from a YouTube video.</p>
+            <p>Paste one YouTube link. The thumbnail is fetched and the original audio is kept lossless.</p>
           </div>
           <span class="pane-state" id="pane1State">Ready</span>
         </div>
@@ -466,7 +473,7 @@
                      placeholder="https://www.youtube.com/watch?v=…" required>
               <button class="btn primary" id="fetchBtn" type="submit">Fetch &amp; prepare</button>
             </div>
-            <p class="hint" style="margin-top:8px">Only single-video youtube.com / youtu.be links. Fetching also applies the default slow + reverb pass.</p>
+            <p class="hint" style="margin-top:8px">Only single-video youtube.com / youtu.be links. The first sound preview is prepared automatically.</p>
           </form>
 
           <div class="source" id="sourceInfo" hidden>
@@ -476,7 +483,7 @@
               <div class="source-sub">
                 <span id="sourceDuration">0s</span>
                 <span class="bullet"></span>
-                <span>MP3 · 192 kbps</span>
+                <span>Lossless source</span>
                 <span class="bullet"></span>
                 <span class="jobid" id="jobIdText">—</span>
                 <button class="copy-btn" id="copyJobBtn" type="button">copy id</button>
@@ -484,17 +491,7 @@
             </div>
           </div>
 
-          <div class="paths" id="sourcePaths" hidden>
-            <div class="path-row"><span class="path-key">thumbnail</span><span class="path-val" id="fileThumb"></span></div>
-            <div class="path-row"><span class="path-key">audio</span><span class="path-val" id="fileAudio"></span></div>
-            <div class="path-row"><span class="path-key">processed</span><span class="path-val" id="fileProcessed"></span></div>
-            <div class="path-row"><span class="path-key">video</span><span class="path-val" id="fileVideo"></span></div>
-          </div>
-
-          <div class="pane-foot">
-            <a class="btn ghost small" href="/jobs" target="_blank" rel="noreferrer">Browse jobs</a>
-            <a class="btn ghost small" href="/guide" target="_blank" rel="noreferrer">Agent guide</a>
-          </div>
+          <p class="hint" id="sourceNote" hidden>You can delete this job from pane 4 when you are done.</p>
         </div>
       </section>
 
@@ -503,55 +500,52 @@
         <div class="pane-head">
           <div class="step-num">02</div>
           <div>
-            <h2>Slow + reverb</h2>
-            <p>Shape the classic slowed sound, then approve it at the checkpoint.</p>
+            <h2>Shape the sound</h2>
+            <p>Move a slider and the preview refreshes on its own. Approve when it sounds right.</p>
           </div>
           <span class="pane-state" id="pane2State">Waiting</span>
         </div>
         <div class="pane-body">
-          <div class="slider-grid">
+          <div class="slider-grid three">
             <div>
-              <div class="slider-label"><span>Slow factor</span><output id="slowValue">0.85×</output></div>
+              <div class="slider-label"><span>Slow</span><output id="slowValue">0.85×</output></div>
               <input id="slowRange" type="range" min="0.5" max="1" step="0.01" value="0.85" aria-label="Slow factor">
+              <p class="hint" style="margin-top:7px">0.5× is half speed; 1.0× is untouched.</p>
             </div>
             <div>
-              <div class="slider-label"><span>Est. duration</span><output id="durationEstimate">—</output></div>
-              <p class="hint" style="margin-top:7px">Pitch drops with the factor; tempo drops by its square. Echo adds a short tail.</p>
+              <div class="slider-label"><span>Bass</span><output id="bassValue">3</output></div>
+              <input id="bassRange" type="range" min="0" max="10" step="1" value="3" aria-label="Bass boost, 0 to 10">
+              <p class="hint" style="margin-top:7px">0 is off, 10 is a heavy low-end boost.</p>
+            </div>
+            <div>
+              <div class="slider-label"><span>Reverb</span><output id="reverbValue">5</output></div>
+              <input id="reverbRange" type="range" min="0" max="10" step="1" value="5" aria-label="Reverb amount, 0-10">
+              <p class="hint" style="margin-top:7px">0 is dry; higher values add more echo.</p>
             </div>
           </div>
 
-          <div class="reverb-panel">
-            <div class="reverb-title"><span>Echo / reverb</span><em>aecho</em></div>
-            <div class="range-pair">
-              <div>
-                <div class="slider-label"><span>In gain</span><output id="inGainValue">0.80</output></div>
-                <input id="inGainRange" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Reverb in gain">
-              </div>
-              <div>
-                <div class="slider-label"><span>Out gain</span><output id="outGainValue">0.90</output></div>
-                <input id="outGainRange" type="range" min="0" max="1" step="0.01" value="0.9" aria-label="Reverb out gain">
-              </div>
-            </div>
-            <div class="tap-grid">
-              <div class="tap-field"><label for="delay1">Delay 1 ms</label><input id="delay1" type="number" min="0" max="5000" step="10" value="1000"></div>
-              <div class="tap-field"><label for="decay1">Decay 1</label><input id="decay1" type="number" min="0" max="1" step="0.01" value="0.3"></div>
-              <div class="tap-field"><label for="delay2">Delay 2 ms</label><input id="delay2" type="number" min="0" max="5000" step="10" value="1800"></div>
-              <div class="tap-field"><label for="decay2">Decay 2</label><input id="decay2" type="number" min="0" max="1" step="0.01" value="0.25"></div>
+          <div class="slider-grid">
+            <div>
+              <div class="slider-label"><span>Estimated length</span><output id="durationEstimate">—</output></div>
+              <p class="hint" style="margin-top:7px">Includes the slower tempo and the reverb tail.</p>
             </div>
           </div>
 
           <div class="audio-box">
-            <audio id="audioEl" controls preload="none" aria-label="Processed audio preview"></audio>
-            <div class="audio-caption"><span id="audioCaption">Awaiting processed audio</span><span>MP3</span></div>
+            <audio id="audioEl" controls preload="none" aria-label="Slowed and reverbed sound preview"></audio>
+            <div class="audio-caption">
+              <span id="audioCaption">Awaiting processed audio</span>
+              <span class="auto-status" id="autoPreviewStatus">Auto preview</span>
+            </div>
           </div>
 
           <div class="checkpoint" id="checkpoint">
             <span class="lock" aria-hidden="true">◆</span>
-            <span id="checkpointText"><b>Human checkpoint.</b> Pane 3 stays locked until you approve the sound. Re-render as many times as you like first.</span>
+            <span id="checkpointText"><b>Human checkpoint.</b> Listen to the automatic preview, then approve to unlock text and the final render.</span>
           </div>
 
           <div class="pane-foot">
-            <button class="btn" id="reprocessBtn" type="button" disabled>Re-render audio</button>
+            <span class="hint" id="approveHint">Move a slider to update the preview automatically.</span>
             <button class="btn amber" id="approveBtn" type="button" disabled>Approve &amp; continue →</button>
           </div>
         </div>
@@ -563,22 +557,33 @@
           <div class="step-num">03</div>
           <div>
             <h2>Compose the video</h2>
-            <p>A 1920×1080 still canvas from the thumbnail, with timed text layers.</p>
+            <p>Place text on the canvas, check the timing, then render the final file.</p>
           </div>
           <span class="pane-state" id="pane3State">Waiting</span>
         </div>
         <div class="pane-body">
+          <div class="canvas-wrap">
+            <div class="canvas-stage" id="overlayPreview">
+              <img id="overlayPreviewImg" alt="Video canvas preview" hidden>
+              <div class="canvas-overlays" id="overlayPreviewLayer"></div>
+              <div class="canvas-empty" id="overlayPreviewEmpty">Approve the sound to preview your text.</div>
+            </div>
+            <div class="canvas-bar">
+              <input id="overlayPreviewTime" type="range" min="0" max="1" step="0.1" value="0" aria-label="Overlay preview time">
+              <output id="overlayPreviewTimeValue">0.0s</output>
+            </div>
+          </div>
           <div class="overlay-toolbar">
             <p class="hint">Text is drawn with FFmpeg drawtext. Leave <b>End</b> blank for the full video.</p>
             <button class="btn ghost small" id="addOverlayBtn" type="button" disabled>+ Add overlay</button>
           </div>
           <div class="overlay-list" id="overlayList"></div>
           <div class="compose-meta">
-            <span>1920 × 1080</span><span>H.264</span><span>AAC 192k</span><span>yuv420p</span><span>stillimage</span>
+            <span>1920 × 1080</span><span>H.264</span><span>AAC 256k</span><span>yuv420p</span><span>stillimage</span>
           </div>
           <div class="pane-foot" style="margin-top:auto">
             <button class="btn primary" id="composeBtn" type="button" disabled>Compose MP4</button>
-            <span class="hint" id="composeHint">Approve the audio to unlock composition.</span>
+            <span class="hint" id="composeHint">Approve the sound to unlock composition.</span>
           </div>
         </div>
       </section>
@@ -598,19 +603,19 @@
             <div class="preview-empty" id="previewEmpty">
               <div class="glyph" aria-hidden="true">▣</div>
               <b>Final video renders here</b>
-              <span>Approve the audio, add any text overlays, then compose. Preview uses HTTP Range for instant seeking.</span>
+              <span>Approve the sound, add any text overlays, then compose. The preview seeks instantly.</span>
             </div>
             <video id="videoEl" controls playsinline preload="metadata" hidden></video>
           </div>
           <div class="ready-row">
             <span class="ready-chip" id="readyChip" hidden><span class="dot"></span>Ready for upload</span>
-            <span class="file-spec" id="fileSpec">MP4 · H.264 · AAC · 1920×1080</span>
+            <span class="file-spec" id="fileSpec">MP4 · H.264 · AAC 256k · 1920×1080</span>
           </div>
           <div class="download-row">
             <a class="btn green" id="downloadBtn" href="#" aria-disabled="true">Download MP4</a>
             <a class="btn ghost" id="openPreviewBtn" href="#" target="_blank" rel="noreferrer" aria-disabled="true">Open preview</a>
           </div>
-          <p class="hint">The download response sends <span class="mono">Content-Disposition: attachment</span> with a sanitized title filename.</p>
+          <p class="hint">The download is named after the video and is ready to upload.</p>
           <div class="danger-zone">
             <button class="btn danger small" id="deleteBtn" type="button" disabled>Delete job &amp; workspace files</button>
           </div>
@@ -619,13 +624,7 @@
     </main>
 
     <footer class="footer">
-      <span id="backendNote">Netlify Server · Blob-backed jobs · FFmpeg pipeline · no auto-publish</span>
-      <div class="footer-links">
-        <a href="/guide" target="_blank" rel="noreferrer">AGENTS.md guide</a>
-        <a href="/docs" target="_blank" rel="noreferrer">API docs</a>
-        <a href="/openapi.json" target="_blank" rel="noreferrer">OpenAPI</a>
-        <a href="/health" target="_blank" rel="noreferrer">Health</a>
-      </div>
+      <span id="backendNote">Private studio · Netlify · no auto-publish</span>
     </footer>
   </div>
 
@@ -644,10 +643,9 @@
       failed: "Failed",
     };
     const PENDING_LABELS = {
-      fetch: "Asking the server to fetch the thumbnail and audio…",
-      process: "Asking the server to render slowed + reverbed audio…",
-      approve: "Locking in the audio checkpoint…",
-      compose: "Encoding the 1920×1080 static MP4…",
+      fetch: "Fetching the thumbnail and original audio…",
+      approve: "Locking in the sound…",
+      compose: "Rendering the 1920×1080 static MP4…",
       delete: "Deleting the job and workspace files…",
     };
     const PRESETS = [
@@ -675,6 +673,10 @@
       videoKey: null,
       pollTimer: null,
       mediaVersion: 0,
+      autoPreviewTimer: null,
+      autoPreviewRunning: false,
+      autoPreviewDirty: false,
+      previewTime: 0,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -781,7 +783,118 @@
     }
 
     function isEditableAudio() {
-      return currentStatus() === "awaiting_review" || currentStatus() === "fetched";
+      const status = currentStatus();
+      return (
+        status === "awaiting_review" ||
+        status === "fetched" ||
+        (status === "failed" && !hasApproved() && Boolean(jobData().files?.audio))
+      );
+    }
+
+    function audioLevels() {
+      return {
+        slow: Math.max(0.5, Math.min(1, Math.round(Number($("slowRange").value) * 100) / 100)),
+        reverb: Math.max(0, Math.min(10, Math.round(Number($("reverbRange").value)))),
+        bass: Math.max(0, Math.min(10, Math.round(Number($("bassRange").value)))),
+      };
+    }
+
+    function renderedLevels() {
+      const data = jobData();
+      return {
+        slow: Number(data.slow ?? 0.85),
+        reverb: Number(data.reverb ?? 5),
+        bass: Number(data.bass ?? 3),
+      };
+    }
+
+    function audioInSync() {
+      const desired = audioLevels();
+      const rendered = renderedLevels();
+      return (
+        Math.abs(desired.slow - rendered.slow) < 0.001 &&
+        desired.reverb === rendered.reverb &&
+        desired.bass === rendered.bass
+      );
+    }
+
+    function autoPreviewBusy() {
+      return state.autoPreviewRunning || (currentStatus() === "fetched" && jobData().stage === "processing_audio");
+    }
+
+    function setAutoPreviewStatus(text, tone = "") {
+      const el = $("autoPreviewStatus");
+      if (!el) return;
+      el.textContent = text;
+      el.dataset.tone = tone;
+    }
+
+    function scheduleAutoPreview(delay = 650) {
+      if (!state.jobId || state.pending || !isEditableAudio()) return;
+      state.autoPreviewDirty = true;
+      window.clearTimeout(state.autoPreviewTimer);
+      if (!state.autoPreviewRunning) setAutoPreviewStatus("Waiting for a pause…", "working");
+      state.autoPreviewTimer = window.setTimeout(() => {
+        state.autoPreviewTimer = null;
+        runAutoPreview();
+      }, delay);
+    }
+
+    async function runAutoPreview(force = false) {
+      if (!state.jobId || state.pending || state.autoPreviewRunning || !isEditableAudio()) return;
+      if (!force && audioInSync()) {
+        state.autoPreviewDirty = false;
+        setAutoPreviewStatus("Preview up to date", "ok");
+        return;
+      }
+      if (currentStatus() === "fetched") return;
+
+      const jobId = state.jobId;
+      state.autoPreviewRunning = true;
+      state.autoPreviewDirty = false;
+      setAutoPreviewStatus("Updating preview…", "working");
+      render();
+      try {
+        const body = await api(`/jobs/${jobId}/process-audio`, {
+          method: "POST",
+          body: audioLevels(),
+        });
+        if (state.jobId === jobId) applyJob(body);
+      } catch (error) {
+        if (state.jobId !== jobId) return;
+        if (error.status === 409 || error.status === 503) {
+          state.autoPreviewDirty = true;
+          setAutoPreviewStatus("Waiting for the current render…", "working");
+          window.setTimeout(() => {
+            if (state.jobId === jobId) runAutoPreview();
+          }, 1600);
+        } else {
+          setAutoPreviewStatus("Preview failed", "error");
+          showActionError(error);
+        }
+      } finally {
+        if (state.jobId === jobId) {
+          state.autoPreviewRunning = false;
+          render();
+          if (state.autoPreviewDirty && !state.autoPreviewTimer) scheduleAutoPreview(300);
+        }
+      }
+    }
+
+    function loadAudioPreview(url) {
+      const el = $("audioEl");
+      const time = Number(el.currentTime) || 0;
+      const wasPlaying = !el.paused && !el.ended && el.readyState > 0;
+      state.audioKey = url;
+      el.src = url;
+      el.load();
+      el.addEventListener("loadedmetadata", () => {
+        const duration = Number(el.duration);
+        if (time > 0 && Number.isFinite(duration) && duration > 0) {
+          el.currentTime = Math.min(time, Math.max(0, duration - 0.05));
+        }
+        if (wasPlaying) el.play().catch(() => {});
+      }, { once: true });
     }
 
     function isEditableCompose() {
@@ -806,15 +919,19 @@
         state.audioKey = null;
         state.videoKey = null;
         state.overlays = [];
+        state.previewTime = 0;
       }
-      if (!state.overlaysLoadedFor && changed) {
-        loadOverlaysFromJob();
-      } else if (state.overlaysLoadedFor !== body.job_id) {
-        loadOverlaysFromJob();
-      }
+      if (state.overlaysLoadedFor !== body.job_id) loadOverlaysFromJob();
       syncAudioControls();
       render();
       schedulePoll();
+      if (currentStatus() === "awaiting_review") {
+        if (!audioInSync()) scheduleAutoPreview(120);
+        else {
+          state.autoPreviewDirty = false;
+          setAutoPreviewStatus("Preview up to date", "ok");
+        }
+      }
     }
 
     function loadOverlaysFromJob() {
@@ -843,17 +960,12 @@
       const data = jobData();
       if (!state.jobId) return;
       if (state.controlsLoadedFor !== state.jobId && data.slow !== undefined) {
-        const slow = Number(data.slow ?? 0.85);
-        $("slowRange").value = String(slow);
-        const reverb = data.reverb || {};
-        $("inGainRange").value = String(reverb.in_gain ?? 0.8);
-        $("outGainRange").value = String(reverb.out_gain ?? 0.9);
-        const delays = Array.isArray(reverb.delays) && reverb.delays.length ? reverb.delays : [1000, 1800];
-        const decays = Array.isArray(reverb.decays) && reverb.decays.length ? reverb.decays : [0.3, 0.25];
-        $("delay1").value = String(delays[0] ?? 1000);
-        $("delay2").value = String(delays[1] ?? delays[0] ?? 1000);
-        $("decay1").value = String(decays[0] ?? 0.3);
-        $("decay2").value = String(decays[1] ?? decays[0] ?? 0.3);
+        const slow = Number(data.slow);
+        const reverb = Number(data.reverb);
+        const bass = Number(data.bass);
+        $("slowRange").value = String(Number.isFinite(slow) && slow >= 0.5 && slow <= 1 ? slow : 0.85);
+        $("reverbRange").value = String(Number.isFinite(reverb) && reverb >= 0 && reverb <= 100 ? Math.round(reverb) : 50);
+        $("bassRange").value = String(Number.isFinite(bass) && bass >= 0 && bass <= 10 ? Math.round(bass) : 3);
         state.controlsLoadedFor = state.jobId;
         refreshSliderLabels();
       }
@@ -865,19 +977,33 @@
       const hasJob = Boolean(state.jobId);
       const pending = state.pending;
 
+      const autoBusy = autoPreviewBusy();
+
       // Header.
-      $("statusPill").textContent = pending ? "Working" : prettyStatus(status);
-      $("statusPill").dataset.state = pending ? "composing" : (status || "none");
+      $("statusPill").textContent = pending
+        ? "Working"
+        : (autoBusy && !hasApproved() ? "Updating preview" : prettyStatus(status));
+      $("statusPill").dataset.state = pending ? "composing" : (autoBusy && !hasApproved() ? "fetched" : (status || "none"));
       $("newJobBtn").hidden = !hasJob;
       updateHealthBadge();
 
       // Statusline.
       if (pending) {
-        $("nextAction").textContent = PENDING_LABELS[pending] || "Working…";
-      } else if (state.job?.next_action) {
-        $("nextAction").textContent = state.job.next_action;
+        $("statusNote").textContent = PENDING_LABELS[pending] || "Working…";
+      } else if (!hasJob) {
+        $("statusNote").textContent = "Paste a link to start. The sound preview updates automatically.";
+      } else if (autoBusy) {
+        $("statusNote").textContent = "Rendering the new sound preview…";
+      } else if (status === "awaiting_review") {
+        $("statusNote").textContent = audioInSync()
+          ? "Sound preview is up to date."
+          : "Move a slider and the preview will refresh automatically.";
+      } else if (status === "approved" || status === "composing" || status === "ready") {
+        $("statusNote").textContent = "Sound approved. Add text in pane 3.";
+      } else if (status === "failed") {
+        $("statusNote").textContent = "Something failed. Check the message and retry.";
       } else {
-        $("nextAction").textContent = 'POST /jobs {"url":"https://www.youtube.com/watch?v=..."}';
+        $("statusNote").textContent = "Working on it…";
       }
       if (hasJob) {
         const title = data.title || "Preparing job";
@@ -903,15 +1029,11 @@
       $("fetchBtn").disabled = hasJob || Boolean(pending);
       $("fetchBtn").innerHTML = pending === "fetch" ? '<span class="spinner"></span> Fetching…' : "Fetch & prepare";
       $("sourceInfo").hidden = !hasJob;
-      $("sourcePaths").hidden = !hasJob;
+      $("sourceNote").hidden = !hasJob;
       if (hasJob) {
         $("sourceTitle").textContent = data.title || "Untitled";
         $("sourceDuration").textContent = formatDuration(data.duration);
         $("jobIdText").textContent = state.jobId;
-        $("fileThumb").textContent = data.files?.thumbnail || "—";
-        $("fileAudio").textContent = data.files?.audio || "—";
-        $("fileProcessed").textContent = data.files?.processed_audio || "—";
-        $("fileVideo").textContent = data.files?.video || "—";
         if (data.files?.thumbnail) {
           const url = `/jobs/${state.jobId}/thumbnail?v=${encodeURIComponent(data.updated_at || "")}`;
           if ($("thumbImg").getAttribute("src") !== url) $("thumbImg").src = url;
@@ -927,34 +1049,44 @@
       if (status === "awaiting_review") { pane2Mode = "active"; pane2Label = "Review"; }
       else if (["approved", "composing", "ready"].includes(status)) { pane2Mode = "done"; pane2Label = "Approved"; }
       else if (status === "failed" && !hasApproved()) { pane2Mode = "error"; pane2Label = "Retry"; }
-      else if (status === "fetched" || status === "created") { pane2Mode = "active"; pane2Label = "Preparing"; }
+      else if (status === "fetched" || status === "created") { pane2Mode = "active"; pane2Label = "Auto preview"; }
       setPane($("pane2"), pane2Mode, $("pane2State"), pane2Label);
-      const audioEditable = isEditableAudio() || (status === "failed" && !hasApproved() && Boolean(data.files?.audio));
-      ["slowRange", "inGainRange", "outGainRange", "delay1", "delay2", "decay1", "decay2"].forEach((id) => {
+      const audioEditable = isEditableAudio();
+      ["slowRange", "bassRange", "reverbRange"].forEach((id) => {
         $(id).disabled = !audioEditable || Boolean(pending);
       });
-      $("reprocessBtn").disabled = !audioEditable || Boolean(pending);
-      $("reprocessBtn").innerHTML = pending === "process" ? '<span class="spinner"></span> Rendering…' : "Re-render audio";
       const approved = hasApproved();
       $("checkpoint").classList.toggle("approved", approved);
       $("checkpointText").innerHTML = approved
-        ? "<b>Audio approved.</b> Pane 3 is unlocked and the audio settings are locked for this job."
-        : "<b>Human checkpoint.</b> Pane 3 stays locked until you approve the sound. Re-render as many times as you like first.";
-      $("approveBtn").disabled = status !== "awaiting_review" || Boolean(pending);
+        ? "<b>Sound approved.</b> Pane 3 is unlocked and the sound controls are locked for this job."
+        : "<b>Human checkpoint.</b> The preview updates automatically. Approve when it sounds right.";
+      const canApprove = status === "awaiting_review" && !pending && !autoBusy && audioInSync();
+      $("approveBtn").disabled = !canApprove;
       $("approveBtn").innerHTML = pending === "approve"
         ? '<span class="spinner"></span> Approving…'
         : (approved ? "Approved ✓" : "Approve &amp; continue →");
+      if (approved) $("approveHint").textContent = "Approved. The sound is locked for this job.";
+      else if (autoBusy) $("approveHint").textContent = "Rendering the new preview…";
+      else if (status === "awaiting_review" && !audioInSync()) $("approveHint").textContent = "Preview update queued…";
+      else if (status === "awaiting_review") $("approveHint").textContent = "Happy with it? Approve to unlock pane 3.";
+      else if (status === "failed") $("approveHint").textContent = "Retry the preview, then approve.";
+      else $("approveHint").textContent = "The preview updates automatically when you move a slider.";
+
+      if (autoBusy) setAutoPreviewStatus("Updating preview…", "working");
+      else if (status === "awaiting_review" && !audioInSync()) setAutoPreviewStatus("Preview needs an update", "working");
+      else if (status === "awaiting_review") setAutoPreviewStatus("Preview up to date", "ok");
+      else if (status === "failed") setAutoPreviewStatus("Preview failed", "error");
+      else if (approved) setAutoPreviewStatus("Approved", "ok");
+      else setAutoPreviewStatus("Auto preview", "");
 
       const processedFile = data.files?.processed_audio;
       if (hasJob && processedFile) {
-        const audioUrl = `/jobs/${state.jobId}/audio?v=${encodeURIComponent(`${data.updated_at || ""}-${state.mediaVersion}`)}`;
-        if (state.audioKey !== audioUrl) {
-          $("audioEl").src = audioUrl;
-          $("audioEl").load();
-          state.audioKey = audioUrl;
-        }
+        const audioVersion = data.processed_at || data.updated_at || "";
+        const audioUrl = `/jobs/${state.jobId}/audio?v=${encodeURIComponent(audioVersion)}`;
+        if (state.audioKey !== audioUrl) loadAudioPreview(audioUrl);
         $("audioEl").hidden = false;
-        $("audioCaption").textContent = `${formatDuration(data.processed_duration)} processed · ${Number(data.slow ?? 0.85).toFixed(2)}×`;
+        $("audioCaption").textContent =
+          `${formatDuration(data.processed_duration)} · Slow ${Number(data.slow ?? 0.85).toFixed(2)}× · Bass ${Number(data.bass ?? 3)}/10 · Reverb ${Number(data.reverb ?? 5)}`;
       } else {
         $("audioEl").removeAttribute("src");
         $("audioEl").load();
@@ -971,6 +1103,11 @@
       else if (status === "ready") { pane3Mode = "done"; pane3Label = "Complete"; }
       else if (status === "failed" && hasApproved()) { pane3Mode = "error"; pane3Label = "Retry"; }
       setPane($("pane3"), pane3Mode, $("pane3State"), pane3Label);
+      const processedDuration = Number(data.processed_duration) || 0;
+      $("overlayPreviewTime").max = String(processedDuration || 1);
+      if (state.previewTime > processedDuration) state.previewTime = processedDuration;
+      $("overlayPreviewTime").value = String(state.previewTime);
+      $("overlayPreviewTimeValue").textContent = `${state.previewTime.toFixed(1)}s`;
       const composeEditable = isEditableCompose();
       $("addOverlayBtn").disabled = !composeEditable || state.overlays.length >= MAX_OVERLAYS || Boolean(pending);
       $("composeBtn").disabled = !composeEditable || Boolean(pending);
@@ -984,15 +1121,16 @@
       } else if (composeEditable) {
         $("composeHint").textContent = "Ready to encode. Text overlays are optional.";
       } else {
-        $("composeHint").textContent = status === "awaiting_review" ? "Approve the audio to unlock composition." : "Waiting for audio approval.";
+        $("composeHint").textContent = status === "awaiting_review" ? "Approve the sound to unlock composition." : "Waiting for sound approval.";
       }
       updateOverlayDisabled();
+      renderOverlayPreview();
 
       // Pane 4.
       const ready = status === "ready" && Boolean(data.ready_for_upload);
       setPane($("pane4"), ready ? "active" : "locked", $("pane4State"), ready ? "Ready" : "Waiting");
       if (ready) {
-        const videoUrl = `/jobs/${state.jobId}/preview?v=${encodeURIComponent(`${data.updated_at || ""}-${state.mediaVersion}`)}`;
+        const videoUrl = `/jobs/${state.jobId}/preview?v=${encodeURIComponent(data.composed_at || data.updated_at || "")}`;
         if (state.videoKey !== videoUrl) {
           $("videoEl").src = videoUrl;
           $("videoEl").poster = data.files?.thumbnail ? `/jobs/${state.jobId}/thumbnail` : "";
@@ -1007,7 +1145,7 @@
         $("downloadBtn").classList.remove("disabled");
         $("openPreviewBtn").href = `/jobs/${state.jobId}/preview`;
         $("openPreviewBtn").setAttribute("aria-disabled", "false");
-        $("fileSpec").textContent = `MP4 · ${formatDuration(data.processed_duration)} · H.264 · AAC 192k · 1920×1080`;
+        $("fileSpec").textContent = `MP4 · ${formatDuration(data.processed_duration)} · H.264 · AAC 256k · 1920×1080`;
       } else {
         $("videoEl").hidden = true;
         $("previewEmpty").hidden = false;
@@ -1016,7 +1154,7 @@
         $("downloadBtn").setAttribute("aria-disabled", "true");
         $("openPreviewBtn").href = "#";
         $("openPreviewBtn").setAttribute("aria-disabled", "true");
-        $("fileSpec").textContent = "MP4 · H.264 · AAC · 1920×1080";
+        $("fileSpec").textContent = "MP4 · H.264 · AAC 256k · 1920×1080";
       }
       $("deleteBtn").disabled = !hasJob || Boolean(pending);
       $("errorRetryBtn").disabled = Boolean(pending);
@@ -1026,34 +1164,28 @@
     }
 
     function refreshSliderLabels() {
-      const slow = Number($("slowRange").value);
-      $("slowValue").textContent = `${slow.toFixed(2)}×`;
+      const levels = audioLevels();
+      $("slowValue").textContent = `${levels.slow.toFixed(2)}×`;
+      $("bassValue").textContent = String(levels.bass);
+      $("reverbValue").textContent = String(levels.reverb);
       const original = Number(jobData().duration || 0);
-      const tail = Math.max(Number($("delay1").value) || 0, Number($("delay2").value) || 0) / 1000;
-      $("durationEstimate").textContent = original ? formatDuration(original / (slow * slow) + tail) : "—";
-      $("inGainValue").textContent = Number($("inGainRange").value).toFixed(2);
-      $("outGainValue").textContent = Number($("outGainRange").value).toFixed(2);
-      ["slowRange", "inGainRange", "outGainRange"].forEach((id) => paintRange($(id)));
+      const tail = levels.reverb > 0 ? 1.8 : 0;
+      $("durationEstimate").textContent = original
+        ? formatDuration(original / (levels.slow * levels.slow) + tail)
+        : "—";
+      ["slowRange", "bassRange", "reverbRange"].forEach((id) => paintRange($(id)));
     }
 
     function paintRange(input) {
       const min = Number(input.min || 0);
-      const max = Number(input.max || 100);
+      const max = Number(input.max || 10);
       const value = Number(input.value || 0);
       const pct = max === min ? 0 : ((value - min) / (max - min)) * 100;
       input.style.setProperty("--fill", `${Math.max(0, Math.min(100, pct))}%`);
     }
 
     function audioParams() {
-      return {
-        slow: Number($("slowRange").value),
-        reverb: {
-          in_gain: Number($("inGainRange").value),
-          out_gain: Number($("outGainRange").value),
-          delays: [Number($("delay1").value), Number($("delay2").value)],
-          decays: [Number($("decay1").value), Number($("decay2").value)],
-        },
-      };
+      return audioLevels();
     }
 
     function newOverlay() {
@@ -1093,6 +1225,7 @@
           : "Text overlays appear here after audio approval. A preview of the final canvas uses drawtext.";
         list.appendChild(empty);
         updateOverlayDisabled();
+        renderOverlayPreview();
         return;
       }
       state.overlays.forEach((overlay, index) => {
@@ -1235,6 +1368,7 @@
         list.appendChild(card);
       });
       updateOverlayDisabled();
+      renderOverlayPreview();
     }
 
     function updateOverlayDisabled() {
@@ -1245,6 +1379,131 @@
       $("overlayList").querySelectorAll("input, select, button").forEach((input) => {
         input.disabled = !editable;
       });
+    }
+
+    const PREVIEW_MX = `${((40 / 1920) * 100).toFixed(4)}%`;
+    const PREVIEW_MY = `${((40 / 1080) * 100).toFixed(4)}%`;
+    const PREVIEW_POSITIONS = {
+      "top-left": { left: PREVIEW_MX, top: PREVIEW_MY },
+      "top-center": { left: "50%", top: PREVIEW_MY, transform: "translateX(-50%)" },
+      "top-right": { right: PREVIEW_MX, top: PREVIEW_MY },
+      "center-left": { left: PREVIEW_MX, top: "50%", transform: "translateY(-50%)" },
+      center: { left: "50%", top: "50%", transform: "translate(-50%, -50%)" },
+      "center-right": { right: PREVIEW_MX, top: "50%", transform: "translateY(-50%)" },
+      "bottom-left": { left: PREVIEW_MX, bottom: PREVIEW_MY },
+      "bottom-center": { left: "50%", bottom: PREVIEW_MY, transform: "translateX(-50%)" },
+      "bottom-right": { right: PREVIEW_MX, bottom: PREVIEW_MY },
+    };
+
+    let previewColorCtx = null;
+
+    function parseFfmpegColor(raw, fallback) {
+      let text = String(raw ?? "").trim() || fallback;
+      let alpha = 1;
+      const at = text.lastIndexOf("@");
+      if (at > 0) {
+        const parsed = Number(text.slice(at + 1));
+        if (Number.isFinite(parsed)) {
+          alpha = Math.max(0, Math.min(1, parsed));
+          text = text.slice(0, at);
+        }
+      }
+      if (/^0x[0-9a-f]{8}$/i.test(text)) {
+        alpha = Number.parseInt(text.slice(8, 10), 16) / 255;
+        text = `#${text.slice(2, 8)}`;
+      } else if (/^0x[0-9a-f]{6}$/i.test(text)) {
+        text = `#${text.slice(2)}`;
+      } else if (/^#[0-9a-f]{8}$/i.test(text)) {
+        alpha = Number.parseInt(text.slice(7, 9), 16) / 255;
+        text = text.slice(0, 7);
+      }
+      return { color: text, alpha };
+    }
+
+    function colorToRgba(color, alpha) {
+      if (!previewColorCtx) {
+        previewColorCtx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      }
+      previewColorCtx.clearRect(0, 0, 1, 1);
+      previewColorCtx.fillStyle = "#000000";
+      try { previewColorCtx.fillStyle = color; } catch (_) { /* keep black */ }
+      previewColorCtx.fillRect(0, 0, 1, 1);
+      const [r, g, b] = previewColorCtx.getImageData(0, 0, 1, 1).data;
+      return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+    }
+
+    function renderOverlayPreview() {
+      const stage = $("overlayPreview");
+      const image = $("overlayPreviewImg");
+      const layer = $("overlayPreviewLayer");
+      const empty = $("overlayPreviewEmpty");
+      if (!stage || !image || !layer || !empty) return;
+
+      const data = jobData();
+      if (state.jobId && data.files?.thumbnail) {
+        const src = `/jobs/${state.jobId}/thumbnail`;
+        if (image.getAttribute("src") !== src) image.src = src;
+        image.hidden = false;
+      } else {
+        image.hidden = true;
+        image.removeAttribute("src");
+      }
+
+      layer.textContent = "";
+      const scale = (stage.clientWidth || 960) / 1920;
+      const previewTime = Number(state.previewTime) || 0;
+      const visible = state.overlays.filter((overlay) => String(overlay.text || "").trim());
+      if (!visible.length) {
+        empty.hidden = false;
+        empty.textContent = !state.jobId
+          ? "Fetch a video to preview the canvas."
+          : (!isEditableCompose() ? "Approve the sound to preview your text." : "Add text below to preview it on the canvas.");
+      } else {
+        empty.hidden = true;
+      }
+
+      for (const overlay of visible) {
+        const start = Number(overlay.start) || 0;
+        const endRaw = overlay.end;
+        const end = endRaw === "" || endRaw === null || endRaw === undefined ? Infinity : Number(endRaw);
+        const active = previewTime >= start && previewTime < end;
+        const el = document.createElement("div");
+        el.className = `canvas-overlay${active ? "" : " is-inactive"}`;
+        el.textContent = String(overlay.text).trim();
+        el.title = Number.isFinite(end) ? `Shows ${start.toFixed(1)}s to ${end.toFixed(1)}s` : `Shows from ${start.toFixed(1)}s`;
+
+        if (overlay.mode === "custom") {
+          const x = Math.max(0, Math.min(1920, Number(overlay.x) || 0));
+          const y = Math.max(0, Math.min(1080, Number(overlay.y) || 0));
+          el.style.left = `${((x / 1920) * 100).toFixed(4)}%`;
+          el.style.top = `${((y / 1080) * 100).toFixed(4)}%`;
+        } else {
+          const position = PREVIEW_POSITIONS[overlay.preset] || PREVIEW_POSITIONS["bottom-right"];
+          Object.assign(el.style, position);
+        }
+
+        const size = Math.max(8, Math.min(200, Number(overlay.size) || 36));
+        el.style.fontSize = `${Math.max(1, size * scale).toFixed(2)}px`;
+        const textColor = parseFfmpegColor(overlay.color, "white");
+        el.style.color = colorToRgba(textColor.color, textColor.alpha);
+        if (overlay.box) {
+          const boxColor = parseFfmpegColor(overlay.box_color, "black@0.5");
+          el.style.background = colorToRgba(boxColor.color, boxColor.alpha);
+          const border = Math.max(0, Math.min(100, Number(overlay.box_border) || 0));
+          el.style.padding = `${(border * scale).toFixed(2)}px`;
+          el.style.borderRadius = `${Math.max(1, 2 * scale).toFixed(2)}px`;
+        }
+        layer.appendChild(el);
+      }
+    }
+
+    function setPreviewTime(value) {
+      const duration = Number(jobData().processed_duration) || 0;
+      state.previewTime = Math.max(0, Math.min(Number(value) || 0, duration));
+      $("overlayPreviewTime").max = String(duration || 1);
+      $("overlayPreviewTime").value = String(state.previewTime);
+      $("overlayPreviewTimeValue").textContent = `${state.previewTime.toFixed(1)}s`;
+      renderOverlayPreview();
     }
 
     function composePayload() {
@@ -1295,6 +1554,10 @@
 
     function resetJob() {
       window.clearTimeout(state.pollTimer);
+      window.clearTimeout(state.autoPreviewTimer);
+      state.autoPreviewTimer = null;
+      state.autoPreviewRunning = false;
+      state.autoPreviewDirty = false;
       state.jobId = null;
       state.job = null;
       state.pending = null;
@@ -1303,12 +1566,16 @@
       state.overlays = [];
       state.audioKey = null;
       state.videoKey = null;
+      state.previewTime = 0;
       state.mediaVersion += 1;
       try { localStorage.removeItem("slowverb_job_id"); } catch (_) {}
       $("audioEl").removeAttribute("src");
       $("audioEl").load();
       $("videoEl").removeAttribute("src");
       $("videoEl").load();
+      $("overlayPreviewImg").removeAttribute("src");
+      $("overlayPreviewTime").value = "0";
+      $("overlayPreviewTimeValue").textContent = "0.0s";
       const form = $("fetchForm");
       if (form) form.reset();
       renderOverlays();
@@ -1339,7 +1606,7 @@
         applyJob(error.body);
         if (error.body.error?.message) toast(error.body.error.message, "err");
       } else {
-        if (error.body?.next_action) $("nextAction").textContent = error.body.next_action;
+        if (error.body?.next_action) $("statusNote").textContent = error.body.next_action;
         toast(error.message || "Request failed.", "err");
       }
     }
@@ -1376,29 +1643,24 @@
       resetJob();
     });
 
-    ["slowRange", "inGainRange", "outGainRange", "delay1", "delay2"].forEach((id) => {
-      $(id).addEventListener("input", refreshSliderLabels);
-    });
-
-    $("reprocessBtn").addEventListener("click", () => {
-      if (!state.jobId || state.pending) return;
-      runAction("process", async () => {
-        const body = await api(`/jobs/${state.jobId}/process-audio`, { method: "POST", body: audioParams() });
-        state.mediaVersion += 1;
-        state.audioKey = null;
-        state.videoKey = null;
-        applyJob(body);
-        toast("Audio re-rendered. Listen and approve when it feels right.", "ok");
+    ["slowRange", "bassRange", "reverbRange"].forEach((id) => {
+      $(id).addEventListener("input", () => {
+        refreshSliderLabels();
+        scheduleAutoPreview();
       });
     });
 
     $("approveBtn").addEventListener("click", () => {
-      if (!state.jobId || state.pending) return;
+      if (!state.jobId || state.pending || autoPreviewBusy() || !audioInSync()) return;
       runAction("approve", async () => {
         const body = await api(`/jobs/${state.jobId}/approve-audio`, { method: "POST" });
         applyJob(body);
-        toast("Audio approved. Pane 3 is unlocked.", "ok");
+        toast("Sound approved. Pane 3 is unlocked.", "ok");
       });
+    });
+
+    $("overlayPreviewTime").addEventListener("input", (event) => {
+      setPreviewTime(event.target.value);
     });
 
     $("addOverlayBtn").addEventListener("click", () => {
@@ -1442,9 +1704,17 @@
         if (presetField) presetField.hidden = custom;
         xyFields.forEach((el) => { el.hidden = !custom; });
       }
+      if (field === "start") setPreviewTime(overlay.start);
+      else renderOverlayPreview();
     }
     $("overlayList").addEventListener("input", handleOverlayInput);
     $("overlayList").addEventListener("change", handleOverlayInput);
+    $("overlayList").addEventListener("focusin", (event) => {
+      const card = event.target.closest(".overlay-card");
+      const index = Number(card?.dataset.index);
+      const overlay = state.overlays[index];
+      if (overlay) setPreviewTime(overlay.start);
+    });
 
     $("composeBtn").addEventListener("click", () => {
       if (!state.jobId || state.pending) return;
@@ -1494,7 +1764,7 @@
       if (hasApproved()) {
         $("composeBtn").click();
       } else if (jobData().files?.audio) {
-        $("reprocessBtn").click();
+        runAutoPreview(true);
       } else {
         resetJob();
       }
@@ -1507,7 +1777,11 @@
     // Boot ---------------------------------------------------------------------
 
     if (["localhost", "127.0.0.1", "::1"].includes(location.hostname)) {
-      $("backendNote").textContent = "Local workspace · FFmpeg pipeline · no auto-publish";
+      $("backendNote").textContent = "Local workspace · private studio · no auto-publish";
+    }
+
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => renderOverlayPreview()).observe($("overlayPreview"));
     }
 
     checkHealth();

@@ -11,4 +11,3 @@ node_modules/
 netlify/server/bin/
 .netlify-build-tmp/
 .netlify/
-netlify/server/assets/AGENTS.md

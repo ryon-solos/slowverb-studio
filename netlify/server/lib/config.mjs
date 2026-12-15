@@ -16,12 +16,8 @@ import { promisify } from "node:util";
 const execFileAsync = promisify(execFile);
 
 export const DEFAULT_SLOW = 0.85;
-export const DEFAULT_REVERB = {
-  in_gain: 0.8,
-  out_gain: 0.9,
-  delays: [1000, 1800],
-  decays: [0.3, 0.25],
-};
+export const DEFAULT_REVERB = 50;
+export const DEFAULT_BASS = 3;
 export const MAX_OVERLAYS = 10;
 
 function intEnv(name, fallback, min = 1, max = Number.MAX_SAFE_INTEGER) {
@@ -63,8 +59,8 @@ export function makeConfig(serverDir) {
     assetsDir: firstExisting(assetCandidates),
     workRoot: join(tmpdir(), "slowverb"),
     binCache: join(tmpdir(), "slowverb-bin"),
-    sampleRate: intEnv("SAMPLE_RATE", 44100, 8000),
-    audioBitrate: process.env.AUDIO_BITRATE || "192k",
+    sampleRate: intEnv("SAMPLE_RATE", 48000, 8000),
+    audioBitrate: process.env.AUDIO_BITRATE || "256k",
     videoWidth: intEnv("VIDEO_WIDTH", 1920, 16),
     videoHeight: intEnv("VIDEO_HEIGHT", 1080, 16),
     videoFps: intEnv("VIDEO_FPS", 30, 1, 120),
@@ -77,20 +73,8 @@ export function makeConfig(serverDir) {
     downloadTimeout: intEnv("DOWNLOAD_TIMEOUT", 600, 10) * 1000,
     retentionDays: floatEnv("RETENTION_DAYS", 7, 0, 3650),
     defaultSlow: floatEnv("DEFAULT_SLOW", DEFAULT_SLOW, 0.5, 1),
-    defaultReverb: {
-      in_gain: floatEnv("DEFAULT_REVERB_IN_GAIN", DEFAULT_REVERB.in_gain, 0, 1),
-      out_gain: floatEnv("DEFAULT_REVERB_OUT_GAIN", DEFAULT_REVERB.out_gain, 0, 1),
-      delays: (process.env.DEFAULT_REVERB_DELAYS || "1000|1800")
-        .split("|")
-        .map((v) => Number.parseInt(v, 10))
-        .filter((v) => Number.isFinite(v) && v >= 0 && v <= 5000)
-        .slice(0, 4),
-      decays: (process.env.DEFAULT_REVERB_DECAYS || "0.3|0.25")
-        .split("|")
-        .map((v) => Number.parseFloat(v))
-        .filter((v) => Number.isFinite(v) && v >= 0 && v <= 1)
-        .slice(0, 4),
-    },
+    defaultReverb: intEnv("DEFAULT_REVERB", DEFAULT_REVERB, 0, 100),
+    defaultBass: intEnv("DEFAULT_BASS", DEFAULT_BASS, 0, 10),
     ytdlpExtractorArgs: process.env.YTDLP_EXTRACTOR_ARGS || "",
     ytdlpCookiesB64: process.env.YTDLP_COOKIES_B64 || "",
     ytdlpProxy: process.env.YTDLP_PROXY || process.env.HTTPS_PROXY || "",
@@ -197,20 +181,6 @@ export function fontPath(config) {
   if (!config.assetsDir) return null;
   const path = join(config.assetsDir, "DejaVuSans-Bold.ttf");
   return existsSync(path) ? path : null;
-}
-
-export function agentsPath(config) {
-  if (!config.assetsDir) return null;
-  const path = join(config.assetsDir, "AGENTS.md");
-  return existsSync(path) ? path : null;
-}
-
-export function openapiPath(config) {
-  const candidates = [];
-  if (config.assetsDir) candidates.push(join(config.assetsDir, "openapi.json"));
-  if (config.serverDir) candidates.push(join(config.serverDir, "openapi.json"));
-  candidates.push(join(process.cwd(), "netlify", "server", "openapi.json"));
-  return firstExisting(candidates);
 }
 
 export async function clearWorkRoot(config) {

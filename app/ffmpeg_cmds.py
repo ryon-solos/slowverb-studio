@@ -50,22 +50,14 @@ PRESET_NAMES = tuple(POSITION_PRESETS.keys())
 
 @dataclass(frozen=True)
 class ReverbSpec:
-    in_gain: float = 0.8
-    out_gain: float = 0.9
-    delays: tuple[int, ...] = (1000, 1800)
-    decays: tuple[float, ...] = (0.3, 0.25)
+    reverb: int = 5
+    bass: int = 3
 
     def __post_init__(self) -> None:
-        if len(self.delays) != len(self.decays) or not self.delays:
-            raise ValueError("delays and decays must be non-empty and the same length")
-        if len(self.delays) > 4:
-            raise ValueError("aecho supports at most 4 delay/decay pairs here")
-        if any(d < 0 or d > 5000 for d in self.delays):
-            raise ValueError("delays must be between 0 and 5000 ms")
-        if any(d < 0.0 or d > 1.0 for d in self.decays):
-            raise ValueError("decays must be between 0 and 1")
-        if not (0.0 <= self.in_gain <= 1.0 and 0.0 <= self.out_gain <= 1.0):
-            raise ValueError("gain values must be between 0 and 1")
+        if not (0 <= self.reverb <= 10):
+            raise ValueError("reverb must be between 0 and 10")
+        if not (0 <= self.bass <= 10):
+            raise ValueError("bass must be between 0 and 10")
 
 
 @dataclass(frozen=True)
@@ -117,7 +109,7 @@ def build_audio_filter(
     reverb: ReverbSpec | None = None,
     sample_rate: int = 44100,
 ) -> str:
-    """Return the -af filter chain for slow + reverb audio processing."""
+    """Return the -af filter chain for slow + reverb + bass audio processing."""
     if not (0.5 <= slow <= 1.0):
         raise ValueError("slow must be between 0.5 and 1.0")
     if sample_rate < 8000:
@@ -133,12 +125,14 @@ def build_audio_filter(
         f"aresample={sample_rate}",
         f"atempo={slow_s}",
     ]
-    if reverb.delays:
-        delays = "|".join(str(int(d)) for d in reverb.delays)
-        decays = "|".join(fmt_num(float(d)) for d in reverb.decays)
-        parts.append(
-            f"aecho={fmt_num(reverb.in_gain)}:{fmt_num(reverb.out_gain)}:{delays}:{decays}"
-        )
+    # Simple reverb: higher reverb value = more echo effect
+    if reverb.reverb > 0:
+        reverb_gain = fmt_num(reverb.reverb / 10.0)  # normalize 0.0 to 1.0
+        parts.append(f"aecho={reverb_gain}:{reverb_gain}:0|1|2|3:{fmt_num(1.0 - reverb.reverb / 10.0)}")
+    # Bass boost: higher bass value = more low-end boost
+    if reverb.bass > 0:
+        bass_gain = fmt_num(reverb.bass * 0.1)  # 0.0 to 1.0 range
+        parts.append(f"bass={bass_gain}")
     return ",".join(parts)
 
 

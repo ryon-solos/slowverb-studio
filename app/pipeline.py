@@ -439,16 +439,12 @@ def reverb_spec(value: ReverbParams | dict | None) -> ReverbSpec:
         data = value
     else:
         data = {
-            "in_gain": settings.default_in_gain,
-            "out_gain": settings.default_out_gain,
-            "delays": list(settings.default_delays),
-            "decays": list(settings.default_decays),
+            "reverb": settings.default_reverb if hasattr(settings, "default_reverb") else 5,
+            "bass": settings.default_bass if hasattr(settings, "default_bass") else 3,
         }
     return ReverbSpec(
-        in_gain=float(data["in_gain"]),
-        out_gain=float(data["out_gain"]),
-        delays=tuple(int(d) for d in data["delays"]),
-        decays=tuple(float(d) for d in data["decays"]),
+        reverb=int(data.get("reverb", 5)),
+        bass=int(data.get("bass", 3)),
     )
 
 
@@ -463,8 +459,8 @@ def process_audio(job_id: str, slow: float, reverb: ReverbParams | dict | None) 
     spec = reverb_spec(reverb)
     log(
         job_id,
-        "process-audio: start slow={:.3f} in={} out={} delays={} decays={}".format(
-            slow, spec.in_gain, spec.out_gain, list(spec.delays), list(spec.decays)
+        "process-audio: slow={:.3f} reverb={} bass={}".format(
+            slow, spec.reverb, spec.bass
         ),
     )
     temp_path = directory / "processed.tmp.mp3"

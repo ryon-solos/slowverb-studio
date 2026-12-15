@@ -1,7 +1,7 @@
 /* Fetch, audio processing, and MP4 composition for the Netlify backend. */
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { appendFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline as streamPipeline } from "node:stream/promises";
@@ -313,11 +313,6 @@ export async function downloadAudio(config, job) {
     ...ytdlpBaseArgs(config, bins),
     "-f",
     "bestaudio/best",
-    "-x",
-    "--audio-format",
-    "mp3",
-    "--audio-quality",
-    "0",
     "--max-filesize",
     "200M",
     "-o",
@@ -341,24 +336,19 @@ export async function downloadAudio(config, job) {
     .at(-1);
   let path = reported && reported.startsWith(directory) ? reported : null;
   if (!path) {
-    for (const name of ["audio.mp3", "audio.m4a", "audio.webm", "audio.opus"]) {
-      const candidate = join(directory, name);
-      try {
-        const info = await stat(candidate);
-        if (info.size > 0) {
-          path = candidate;
-          break;
-        }
-      } catch {
-        /* next */
-      }
-    }
+    const entries = await readdir(directory).catch(() => []);
+    const found = entries.find(
+      (name) => name.startsWith("audio.") && !name.endsWith(".part") && !name.endsWith(".ytdl"),
+    );
+    if (found) path = join(directory, found);
   }
   if (!path) throw new PipelineError("DOWNLOAD_FAILED", "yt-dlp did not produce an audio file.", 502);
-  const finalPath = join(directory, "audio.mp3");
+  // Keep the original bestaudio stream (usually Opus/M4A) instead of
+  // transcoding to MP3. Every preview then starts from a lossless decode.
+  const finalPath = join(directory, "audio.source");
   if (path !== finalPath) await rename(path, finalPath);
-  await putMedia(config, job.id, "audio.mp3");
-  job.files = { ...(job.files || {}), audio: `media/${job.id}/audio.mp3` };
+  await putMedia(config, job.id, "audio.source");
+  job.files = { ...(job.files || {}), audio: `media/${job.id}/audio.source` };
   return finalPath;
 }
 
@@ -367,11 +357,11 @@ async function runBuilt(args, options) {
   return runCommand(args[0], args.slice(1), options);
 }
 
-export async function processAudio(config, job, { slow, reverb }) {
+export async function processAudio(config, job, { slow, reverb, bass }) {
   const bins = await ensureBinaries(config);
-  const input = await ensureLocal(config, job.id, "audio.mp3");
-  const output = workPath(config, job.id, "processed.mp3");
-  const temp = workPath(config, job.id, "processed.tmp.mp3");
+  const input = await ensureLocal(config, job.id, "audio.source");
+  const output = workPath(config, job.id, "processed.wav");
+  const temp = workPath(config, job.id, "processed.tmp.wav");
   await runBuilt(
     buildProcessAudioArgs({
       ffmpeg: bins.ffmpeg,
@@ -379,23 +369,23 @@ export async function processAudio(config, job, { slow, reverb }) {
       output: temp,
       slow,
       reverb,
+      bass,
       sampleRate: config.sampleRate,
-      audioBitrate: config.audioBitrate,
       threads: config.ffmpegThreads,
     }),
     { timeoutMs: config.ffmpegTimeout },
   );
   await rename(temp, output);
   const duration = await probeDuration(bins.ffmpeg, output);
-  await putMedia(config, job.id, "processed.mp3");
-  job.files = { ...(job.files || {}), processed_audio: `media/${job.id}/processed.mp3` };
+  await putMedia(config, job.id, "processed.wav");
+  job.files = { ...(job.files || {}), processed_audio: `media/${job.id}/processed.wav` };
   return duration;
 }
 
 export async function composeVideo(config, job, { overlays, duration }) {
   const bins = await ensureBinaries(config);
   const image = await ensureLocal(config, job.id, "thumb.jpg");
-  const audio = await ensureLocal(config, job.id, "processed.mp3");
+  const audio = await ensureLocal(config, job.id, "processed.wav");
   const output = workPath(config, job.id, "output.mp4");
   const temp = workPath(config, job.id, "output.tmp.mp4");
   const textFiles = [];
@@ -423,6 +413,7 @@ export async function composeVideo(config, job, { overlays, duration }) {
         x264Preset: config.x264Preset,
         crf: config.x264Crf,
         audioBitrate: config.audioBitrate,
+        sampleRate: config.sampleRate,
         threads: config.ffmpegThreads,
         fontFile: config.fontFile,
       }),

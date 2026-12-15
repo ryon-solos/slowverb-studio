@@ -80,10 +80,18 @@ function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
 
+function numberInRange(value, min, max, fallback, { integer = false } = {}) {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < min || number > max) return fallback;
+  return integer ? Math.round(number) : number;
+}
+
 function normalize(job) {
   job.files = job.files || {};
   job.overlays = Array.isArray(job.overlays) ? job.overlays : [];
-  job.reverb = job.reverb || {};
+  job.slow = numberInRange(job.slow, 0.5, 1, stateConfig?.defaultSlow ?? 0.85);
+  job.reverb = numberInRange(job.reverb, 0, 100, stateConfig?.defaultReverb ?? 50, { integer: true });
+  job.bass = numberInRange(job.bass, 0, 10, stateConfig?.defaultBass ?? 3, { integer: true });
   job.stage = job.stage || "idle";
   job.ready_for_upload = Boolean(job.ready_for_upload);
   return job;
@@ -115,9 +123,11 @@ function publicPayload(job) {
     updated_at: job.updated_at,
     approved_at: job.approved_at || null,
     composed_at: job.composed_at || null,
+    processed_at: job.processed_at || null,
     processed_duration: job.processed_duration ?? null,
     slow: job.slow ?? null,
-    reverb: job.reverb || null,
+    reverb: job.reverb ?? null,
+    bass: job.bass ?? null,
     overlays: job.overlays || [],
     files: job.files || {},
     stage: job.stage || "idle",
@@ -131,25 +141,22 @@ export function jobData(job) {
 }
 
 export function nextAction(job) {
-  const id = job.id;
-  if (job.status === "created") return `GET /jobs/${id} until status is fetched or awaiting_review.`;
+  if (job.status === "created") return "Preparing the thumbnail and original audio…";
   if (job.status === "fetched") {
     return job.stage === "processing_audio"
-      ? `GET /jobs/${id} until status is awaiting_review.`
-      : `POST /jobs/${id}/process-audio`;
+      ? "Rendering the sound preview…"
+      : "Preparing the sound preview…";
   }
-  if (job.status === "awaiting_review") {
-    return `POST /jobs/${id}/approve-audio (or POST /jobs/${id}/process-audio to change slow/reverb first)`;
-  }
-  if (job.status === "approved") return `POST /jobs/${id}/compose with optional overlays`;
-  if (job.status === "composing") return `GET /jobs/${id} until status is ready`;
-  if (job.status === "ready") return `GET /jobs/${id}/download`;
+  if (job.status === "awaiting_review") return "Listen to the preview, then approve when it sounds right.";
+  if (job.status === "approved") return "Add text in pane 3, then compose the MP4.";
+  if (job.status === "composing") return "Rendering the final MP4…";
+  if (job.status === "ready") return "Download the MP4 from pane 4.";
   if (job.status === "failed") {
-    if (job.approved_at) return `POST /jobs/${id}/compose to retry, or DELETE /jobs/${id}`;
-    if (job.files?.audio) return `POST /jobs/${id}/process-audio to retry, or DELETE /jobs/${id}`;
-    return `DELETE /jobs/${id}, then POST /jobs with a YouTube URL.`;
+    if (job.approved_at) return "Retry the render, or delete the job.";
+    if (job.files?.audio) return "Retry the sound preview, or delete the job.";
+    return "Delete the job, then start again with a YouTube link.";
   }
-  return `GET /jobs/${id}`;
+  return "Start a new job with a YouTube link.";
 }
 
 export function envelope(job) {
@@ -179,9 +186,11 @@ export async function createJob(config, url) {
     updated_at: nowISO(),
     approved_at: null,
     composed_at: null,
+    processed_at: null,
     processed_duration: null,
     slow: config.defaultSlow,
-    reverb: clone(config.defaultReverb),
+    reverb: config.defaultReverb,
+    bass: config.defaultBass,
     overlays: [],
     files: { log: `media/${id}/log.txt` },
     error_code: null,
@@ -245,7 +254,9 @@ async function runInitial(config, job) {
   job.processed_duration = await processAudio(config, job, {
     slow: job.slow,
     reverb: job.reverb,
+    bass: job.bass,
   });
+  job.processed_at = nowISO();
   job.status = "awaiting_review";
   job.stage = "idle";
   job.error_code = null;
@@ -253,7 +264,7 @@ async function runInitial(config, job) {
   await appendLog(
     config,
     job,
-    `process-audio: ok duration=${job.processed_duration.toFixed(3)}s slow=${job.slow} in=${job.reverb.in_gain} out=${job.reverb.out_gain} delays=[${job.reverb.delays}] decays=[${job.reverb.decays}]`,
+    `process-audio: ok duration=${job.processed_duration.toFixed(3)}s slow=${job.slow} reverb=${job.reverb}% bass=${job.bass}/10`,
   );
   await persist(job);
 }
@@ -262,16 +273,18 @@ export function startInitial(config, job, context) {
   return begin(config, job, "initial", context, () => runInitial(config, job));
 }
 
-async function runProcess(config, job, slow, reverb) {
+async function runProcess(config, job, slow, reverb, bass) {
   await appendLog(
     config,
     job,
-    `process-audio: start slow=${slow} in=${reverb.in_gain} out=${reverb.out_gain} delays=[${reverb.delays}] decays=[${reverb.decays}]`,
+    `process-audio: start slow=${slow} reverb=${reverb}% bass=${bass}/10`,
   );
-  const duration = await processAudio(config, job, { slow, reverb });
+  const duration = await processAudio(config, job, { slow, reverb, bass });
   job.slow = slow;
-  job.reverb = clone(reverb);
+  job.reverb = reverb;
+  job.bass = bass;
   job.processed_duration = duration;
+  job.processed_at = nowISO();
   job.status = "awaiting_review";
   job.stage = "idle";
   job.error_code = null;
@@ -280,7 +293,7 @@ async function runProcess(config, job, slow, reverb) {
   await persist(job);
 }
 
-export function startProcess(config, job, { slow, reverb }, context) {
+export function startProcess(config, job, { slow, reverb, bass }, context) {
   if (job.approved_at) {
     throw new StateError(
       "INVALID_STATE",
@@ -296,14 +309,15 @@ export function startProcess(config, job, { slow, reverb }, context) {
     throw new StateError("AUDIO_MISSING", "This job has no source audio to process.", 409, nextAction(job));
   }
   job.slow = slow;
-  job.reverb = clone(reverb);
+  job.reverb = reverb;
+  job.bass = bass;
   job.status = "fetched";
   job.stage = "processing_audio";
   job.error_code = null;
   job.error_message = null;
   return begin(config, job, "process", context, async () => {
     await persist(job);
-    await runProcess(config, job, slow, reverb);
+    await runProcess(config, job, slow, reverb, bass);
   });
 }
 

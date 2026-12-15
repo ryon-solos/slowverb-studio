@@ -1,17 +1,16 @@
 # SlowVerb Studio
 
-Turn a single YouTube link into a static **1920×1080 H.264/AAC MP4** with
-slowed + reverbed audio and optional timed text overlays. It has two equal
-interfaces: a four-pane browser studio for the owner and a small, consistent
-JSON API for agents. `AGENTS.md` is the complete agent guide and is also served
-at `GET /guide`.
+A private, browser-only studio that turns one YouTube link into a static
+**1920×1080 H.264/AAC MP4** with slowed, bass-boosted, reverbed audio and
+optional timed text overlays.
 
-The production app runs entirely on **Netlify**: the UI is static, the API is a
-Netlify Server Node.js app, job state and media live in **Netlify Blobs**, and
-FFmpeg/yt-dlp run in the server's writable `/tmp`. There is no separate host,
-database, or always-on worker to maintain.
+The hosted app runs entirely on **Netlify**: the UI is static, the same-origin
+browser routes run as a Netlify Server Node.js app, job state and media live in
+**Netlify Blobs**, and FFmpeg/yt-dlp run in the server's writable `/tmp`. There
+is no separate host, database, or always-on worker.
 
-The tool never uploads or publishes anything. You review, then download.
+The studio never uploads or publishes anything. You review the sound, approve
+it, compose the video, then download the file.
 
 ## Live site
 
@@ -19,6 +18,10 @@ The tool never uploads or publishes anything. You review, then download.
 - Netlify project: `immtexaudios`
 - Repository: <https://github.com/ryon-solos/slowverb-studio> (branch `main`)
 - Access: private, protected by Netlify team SSO
+
+The browser UI is the only supported surface. The same-origin routes it calls
+are an implementation detail, not a public API, and API documentation is not
+served.
 
 ## Deploy workflow
 
@@ -36,8 +39,7 @@ the publish directory (`dist`), Node 24, and the server's `includedFiles`. The
 build:
 
 1. copies the four-pane UI to `dist/`,
-2. stages `AGENTS.md`, `openapi.json`, and the DejaVu font in
-   `netlify/server/assets/`,
+2. stages the DejaVu font in `netlify/server/assets/`,
 3. downloads pinned FFmpeg 5.1.1 (with `drawtext`) and yt-dlp into
    `netlify/server/bin/`,
 4. verifies the binaries and configures them for the server bundle.
@@ -60,50 +62,59 @@ update `scripts/build-netlify.mjs`.
 Optional environment variables can be set in **Project configuration →
 Environment variables** with the **Functions** scope. They are read at runtime.
 
-## How it works
+## Using the studio
 
-```
-netlify/server/index.mjs        Fetch handler: routing, envelopes, media, limits
-netlify/server/lib/jobs.mjs     Job state machine, single-job slot, background runners
-netlify/server/lib/pipeline.mjs yt-dlp / FFmpeg execution and Blobs sync
-netlify/server/lib/storage.mjs  Netlify Blobs adapter (local directory in dev)
-netlify/server/lib/overlays.mjs Overlay validation and pure FFmpeg argv builders
-netlify/server/lib/process.mjs  Child-process helpers and duration probing
-netlify/server/lib/config.mjs   Runtime config and binary bootstrap
-scripts/build-netlify.mjs       Static UI + binary/asset build
-app/                            Original Python/FastAPI reference implementation
-```
+1. **Fetch** — paste one YouTube link. The thumbnail is downloaded and the
+   original bestaudio stream is kept without transcoding.
+2. **Shape the sound** — move the slow, bass, or reverb slider. A new preview
+   renders automatically after a short pause, without losing your playback
+   position.
+3. **Approve** — the human checkpoint. Text and composition stay locked until
+   you approve the preview. Sliders are locked after approval so the composed
+   file always matches what you heard.
+4. **Compose** — the thumbnail becomes a 1920×1080 canvas. Add up to ten timed
+   text overlays, preview them on the canvas with the timing scrubber, then
+   render.
+5. **Preview + download** — stream the final MP4 in the page or download the
+   attachment with a sanitized filename.
 
-Each request has 20 seconds to send status and headers, so heavy work is
-asynchronous. `POST /jobs`, `POST /jobs/{id}/process-audio`, and
-`POST /jobs/{id}/compose` persist a state change and return immediately;
-processing continues through the Netlify Server `context.waitUntil()`. The UI
-and API poll `GET /jobs/{id}` through the documented statuses:
+### Sound controls
+
+| Control | Range | Behavior |
+|---|---|---|
+| Slow | 0.5–1.0× | Pitch factor; net tempo is about the square of the factor |
+| Bass | 0–10 | Integer low-shelf boost; 0 is off, 10 is +10 dB at 110 Hz |
+| Reverb | 0–100% | One wet level; 0% is dry, higher values add more echo |
+
+### Audio quality
+
+- The source keeps yt-dlp's bestaudio stream (typically Opus or M4A) instead of
+  transcoding down to MP3.
+- Each preview decodes that source to 48 kHz, 16-bit PCM WAV with FFmpeg, then
+  applies slow, bass, echo, and a limiter.
+- The final video encodes AAC at 256k, so repeated previews do not stack
+  generation loss.
+- The video is H.264/yuv420p at 1920×1080 and 30 fps.
+
+### Overlay preview
+
+Pane 3 shows the fetched thumbnail with a browser approximation of the same
+`drawtext` layout: preset or custom position, size, color/alpha, box, and timing.
+The slider scrubs through the processed duration, and inactive overlays dim so
+you can see when they appear. FFmpeg remains authoritative for the final file.
+
+### Job lifecycle
 
 ```
 created → fetched → awaiting_review → approved → composing → ready
 ```
 
-Any step may become `failed`. The audio checkpoint is mandatory: compose before
-approval returns `409 INVALID_STATE`.
-
-Job JSON and `thumb.jpg`, `audio.mp3`, `processed.mp3`, and `output.mp4` are
-stored in the `slowverb` Blobs store. Active FFmpeg work uses `/tmp/slowverb/`,
-which is per-instance and ephemeral; files are copied to Blobs when complete.
-A stale non-terminal job is marked `failed` after 15 minutes, and jobs older
-than `RETENTION_DAYS` (7 by default) are removed lazily when the app is used.
-
-### Four panes
-
-1. **Fetch** — yt-dlp downloads the best thumbnail and extracts audio; metadata
-   is stored.
-2. **Slow + reverb** — FFmpeg applies `asetrate`/`atempo` plus `aecho` and writes
-   `processed.mp3`. The result lands in **awaiting_review**, never
-   auto-advancing. Re-render with different sliders, then approve.
-3. **Compose** — FFmpeg letterboxes the thumbnail to 1920×1080, adds optional
-   timed `drawtext` overlays, and writes `output.mp4` with H.264/yuv420p/AAC.
-4. **Preview + download** — inline playback with HTTP Range, plus an attachment
-   download with a sanitized filename. `ready_for_upload` flips to true.
+Any step may become `failed`. The audio checkpoint is mandatory. Job JSON and
+`thumb.jpg`, `audio.source`, `processed.wav`, and `output.mp4` are stored in the
+`slowverb` Blobs store. Active FFmpeg work uses `/tmp/slowverb/`, which is
+per-instance and ephemeral; files are copied to Blobs when complete. A stale
+non-terminal job is marked `failed` after 15 minutes, and jobs older than
+`RETENTION_DAYS` (7 by default) are removed lazily when the app is used.
 
 ## Local development
 
@@ -117,7 +128,7 @@ npx netlify-cli@latest dev
 ```
 
 Open the URL the CLI prints (usually <http://localhost:8888>). This runs the
-real Netlify Server engine and local Blobs, so the API, `waitUntil()` behavior,
+real Netlify Server engine and local Blobs, so the UI, `waitUntil()` behavior,
 and static routing match production closely. The first request after a change
 to `netlify/server/` restarts the server.
 
@@ -127,61 +138,8 @@ There is also a dependency-free harness that skips Netlify Blobs:
 npm run dev:local     # http://127.0.0.1:8787, local files in /tmp/slowverb-local-store
 ```
 
-Useful checks:
-
-```bash
-curl http://127.0.0.1:8787/health
-curl http://127.0.0.1:8787/jobs
-```
-
-The Python reference app is still present and documented below. It is not used
-by the hosted site; changing it does not change production behavior.
-
-## API at a glance
-
-Every JSON operation uses the envelope:
-
-```json
-{"ok": true, "job_id": "...", "status": "awaiting_review", "data": {},
- "error": null, "next_action": "POST /jobs/.../approve-audio"}
-```
-
-| Method + path | Purpose |
-|---|---|
-| `POST /jobs` | Start fetch + default audio processing (returns `created`) |
-| `GET /jobs` | Recent jobs, compact summaries |
-| `GET /jobs/{id}` | Full state, file paths, `ready_for_upload`, `next_action` |
-| `POST /jobs/{id}/process-audio` | Re-run slow/reverb before approval |
-| `POST /jobs/{id}/approve-audio` | Checkpoint; unlocks compose |
-| `POST /jobs/{id}/compose` | Build static MP4 with optional overlays |
-| `GET /jobs/{id}/preview` | Inline video, HTTP Range |
-| `GET /jobs/{id}/download` | Attachment video, HTTP Range |
-| `GET /jobs/{id}/audio` | Processed audio for review |
-| `GET /jobs/{id}/thumbnail` | Fetched thumbnail |
-| `DELETE /jobs/{id}` | Remove job metadata and media |
-| `GET /health` | Envelope; `data.ffmpeg` / `data.ytdlp` tool status |
-| `GET /guide` | `AGENTS.md` |
-| `GET /openapi.json` | OpenAPI schema |
-
-### Minimal curl example (hosted)
-
-Because the production site is private behind team SSO, an unattended client
-needs an authenticated Netlify session. The browser UI handles that
-automatically. For local API work, use `npm run dev:local` or the Python app.
-
-```bash
-BASE=http://localhost:8787
-JOB=$(curl -s -X POST "$BASE/jobs" -H 'Content-Type: application/json' \
-  -d '{"url":"https://www.youtube.com/watch?v=jNQXAC9IVRw"}' | jq -r .job_id)
-curl -s "$BASE/jobs/$JOB" | jq '{status,next_action}'
-curl -s -X POST "$BASE/jobs/$JOB/approve-audio" | jq .status
-curl -s -X POST "$BASE/jobs/$JOB/compose" -H 'Content-Type: application/json' \
-  -d '{"overlays":[{"text":"@MyChannel","preset":"bottom-right","size":36,"color":"white@0.6","start":0,"end":"duration"}]}' | jq .status
-curl -L -o out.mp4 "$BASE/jobs/$JOB/download"
-```
-
-See **`AGENTS.md`** for the full six-call path, overlay schema, error table, and
-rate-limit rules.
+The browser is the test surface. A quick health check is still available at
+`GET /health`; it reports whether FFmpeg and yt-dlp are executable.
 
 ## Hosted configuration
 
@@ -196,9 +154,11 @@ they are optional unless noted. Defaults live in
 | `YTDLP_EXTRACTOR_ARGS` | unset | Raw value passed to yt-dlp `--extractor-args` (advanced) |
 | `YTDLP_USER_AGENT` | unset | Override yt-dlp's user agent |
 | `FFMPEG_BIN` / `YTDLP_BIN` | bundled | Optional executable overrides; not needed on Netlify |
-| `DEFAULT_SLOW` | `0.85` | 0.5–1.0; pitch ×slow, net tempo ×slow² |
-| `DEFAULT_REVERB_*` | `0.8`, `0.9`, `1000|1800`, `0.3|0.25` | aecho in/out/delays/decays |
-| `AUDIO_BITRATE` | `192k` | Processed MP3 and AAC output |
+| `DEFAULT_SLOW` | `0.85` | 0.5–1.0 |
+| `DEFAULT_REVERB` | `50` | Integer 0–100 |
+| `DEFAULT_BASS` | `3` | Integer 0–10 |
+| `SAMPLE_RATE` | `48000` | Preview/processing rate |
+| `AUDIO_BITRATE` | `256k` | Final AAC bitrate |
 | `VIDEO_WIDTH` / `VIDEO_HEIGHT` / `VIDEO_FPS` | `1920` / `1080` / `30` | Static canvas |
 | `X264_PRESET` / `X264_CRF` | `veryfast` / `23` | Encode speed/quality |
 | `MAX_OVERLAYS` | `10` | Per compose request |
@@ -206,7 +166,6 @@ they are optional unless noted. Defaults live in
 | `MAX_DURATION_SECONDS` | `600` | Reject longer sources after metadata probe |
 | `DOWNLOAD_TIMEOUT` / `FFMPEG_TIMEOUT` | `600` / `600` s | Every subprocess is capped |
 | `RETENTION_DAYS` | `7` | Lazily delete older jobs; `0` disables |
-| `SAMPLE_RATE` | `44100` | Audio pipeline rate |
 
 `FFMPEG_TIMEOUT` and `DOWNLOAD_TIMEOUT` must stay below the time a background
 task can realistically finish. Netlify gives in-progress background work 90
@@ -216,8 +175,8 @@ seconds to drain when an instance is replaced or a deploy rolls out.
 
 - The current plan runs a single `small` server: 1 GB RAM, 1 shared vCPU, and
   512 MB of disk for `/tmp`.
-- One heavy job runs at a time per instance. Concurrent requests receive
-  `503 BUSY` (or `409 BUSY` for the same job) and a retry hint.
+- One heavy job runs at a time per instance. Concurrent work waits or returns a
+  busy message with a retry hint.
 - A 512 MB `/tmp` is the practical ceiling for temporary source/output files.
   Long 1080p jobs should use `MAX_DURATION_SECONDS` conservatively.
 - In-memory state (rate limits, the active-job slot, caches) resets when the
@@ -225,8 +184,8 @@ seconds to drain when an instance is replaced or a deploy rolls out.
   as `failed` on access.
 - Netlify Server is in Early Access; check its limits and pricing before relying
   on it for critical work.
-- The app is private. API clients need Netlify SSO authentication; there is no
-  separate application login.
+- The app is private. Everyone who opens it needs Netlify SSO access; there is
+  no separate application login.
 
 ### YouTube reliability
 
@@ -284,56 +243,11 @@ and the env value is unchanged, delete the saved state and retry:
 npx netlify-cli blobs:delete slowverb auth/cookies.json --force
 ```
 
-## Python reference app
+## Legacy Python reference
 
-The original FastAPI implementation remains for local use and API parity
-checks. It uses SQLite + the filesystem and runs FFmpeg synchronously.
-
-Requirements: Python 3.11+, FFmpeg/ffprobe on `PATH`, a recent yt-dlp.
-
-```bash
-cd slowverb-studio
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt -r requirements-dev.txt
-cp .env.example .env
-uvicorn app.main:app --host 127.0.0.1 --port 8000
-```
-
-Open <http://127.0.0.1:8000>. On Debian/Ubuntu:
-`sudo apt install ffmpeg fonts-dejavu-core`.
-
-Docker:
-
-```bash
-docker build -t slowverb-studio .
-docker run --rm -p 8000:8000 -v slowverb-workspace:/app/workspace slowverb-studio
-```
-
-The image is `python:3.11-slim` with FFmpeg and DejaVu fonts, runs as a non-root
-user, and has a `/health` healthcheck. The named volume keeps jobs between
-containers. For a bind mount, make it writable by UID 10001:
-`mkdir -p workspace && sudo chown 10001:10001 workspace`.
-
-Key Python settings (`app/config.py`, `.env.example`): `WORKSPACE_DIR`,
-`DB_PATH`, `FFMPEG_BIN`/`FFPROBE_BIN`/`YTDLP_BIN`, `FONT_FILE`,
-`MAX_CONCURRENT_JOBS`, `NICE_LEVEL`, `MAX_DURATION_SECONDS`,
-`MAX_DOWNLOAD_FILESIZE`, `RETENTION_DAYS`, and the rate-limit variables. The
-hosted app intentionally uses a subset; the Netlify table above is authoritative
-for production.
-
-Tests (Python reference only):
-
-```bash
-source .venv/bin/activate
-pytest -q
-```
-
-The suite uses an isolated temporary workspace and monkeypatches network/FFmpeg
-stages, so it never downloads a video or touches your real workspace. It covers
-URL/domain validation, filename sanitization, the status machine and API
-checkpoint gating (compose-before-approve returns 409), and the pure FFmpeg
-argument builders.
+`app/` contains the original FastAPI implementation used during early
+development. It is not deployed and is not kept in parity with the hosted
+studio. Change the Netlify server and static UI for production behavior.
 
 ## Safety and rights
 

@@ -110,12 +110,12 @@ def test_reprocess_audio_is_allowed_until_approval(client, fake_pipeline):
     job_id = response.json()["job_id"]
     processed = client.post(
         f"/jobs/{job_id}/process-audio",
-        json={"slow": 0.75, "reverb": {"in_gain": 0.7, "out_gain": 0.8, "delays": [900], "decays": [0.2]}},
+        json={"slow": 0.75, "reverb": {"reverb": 5, "bass": 3}},
     )
     assert processed.status_code == 200, processed.text
     assert processed.json()["status"] == "awaiting_review"
     assert processed.json()["data"]["slow"] == 0.75
-    assert processed.json()["data"]["reverb"]["delays"] == [900]
+    assert processed.json()["data"]["reverb"]["bass"] == 3
 
     approved = client.post(f"/jobs/{job_id}/approve-audio")
     assert approved.status_code == 200

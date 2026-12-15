@@ -95,17 +95,18 @@ export function unicodeFilename(title, fallback = "slowverb", maxLen = 80) {
   return text.slice(0, maxLen).replace(/^[ ._-]+|[ ._-]+$/g, "") || fallback;
 }
 
-function stripMp4(name) {
-  return name.replace(/\.mp4$/i, "") || "slowverb";
+function stripExtension(name) {
+  return name.replace(/\.(mp4|wav|jpg|jpeg)$/i, "") || "slowverb";
 }
 
-export function contentDisposition(title) {
-  const ascii = stripMp4(sanitizeFilename(title));
-  const utf8 = encodeURIComponent(stripMp4(unicodeFilename(title)));
-  return `attachment; filename="${ascii}.mp4"; filename*=UTF-8''${utf8}.mp4`;
+export function contentDisposition(title, extension = "mp4") {
+  const ascii = stripExtension(sanitizeFilename(title));
+  const utf8 = encodeURIComponent(stripExtension(unicodeFilename(title)));
+  const suffix = `.${extension}`;
+  return `attachment; filename="${ascii}${suffix}"; filename*=UTF-8''${utf8}${suffix}`;
 }
 
-export function inlineDisposition(title) {
-  const ascii = stripMp4(sanitizeFilename(title));
-  return `inline; filename="${ascii}.mp4"`;
+export function inlineDisposition(title, extension = "mp4") {
+  const ascii = stripExtension(sanitizeFilename(title));
+  return `inline; filename="${ascii}.${extension}"`;
 }

@@ -146,8 +146,8 @@ class Settings:
 
     # Audio defaults (Pane 2)
     default_slow: float
-    default_in_gain: float
-    default_out_gain: float
+    reverb: int
+    bass: int
     default_delays: tuple[int, ...]
     default_decays: tuple[float, ...]
     sample_rate: int
@@ -192,8 +192,8 @@ def load_settings() -> Settings:
     db_path = _env_path("DB_PATH", str(workspace / "jobs.db"))
 
     default_slow = _env_float("DEFAULT_SLOW", 0.85, 0.5, 1.0)
-    in_gain = _env_float("DEFAULT_REVERB_IN_GAIN", 0.8, 0.0, 1.0)
-    out_gain = _env_float("DEFAULT_REVERB_OUT_GAIN", 0.9, 0.0, 1.0)
+    reverb = _env_int("DEFAULT_REVERB", 5, 0)
+    bass = _env_int("DEFAULT_BASS", 3, 0)
     delays = _env_float_list("DEFAULT_REVERB_DELAYS", "1000|1800", int)
     decays = _env_float_list("DEFAULT_REVERB_DECAYS", "0.3|0.25", float)
     if not delays or len(delays) != len(decays):
@@ -217,8 +217,8 @@ def load_settings() -> Settings:
         ytdlp_bin=_env_str("YTDLP_BIN", "yt-dlp"),
         font_file=detect_font(),
         default_slow=default_slow,
-        default_in_gain=in_gain,
-        default_out_gain=out_gain,
+        reverb=reverb,
+        bass=bass,
         default_delays=delays,
         default_decays=decays,
         sample_rate=_env_int("SAMPLE_RATE", 44100, 8000),

@@ -61,23 +61,11 @@ class JobCreateRequest(BaseModel):
 class ReverbParams(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
-    in_gain: float = Field(default_factory=lambda: settings.default_in_gain, ge=0.0, le=1.0)
-    out_gain: float = Field(default_factory=lambda: settings.default_out_gain, ge=0.0, le=1.0)
-    delays: list[Annotated[int, Field(ge=0, le=5000)]] = Field(
-        default_factory=lambda: list(settings.default_delays),
-        min_length=1,
-        max_length=4,
-    )
-    decays: list[Annotated[float, Field(ge=0.0, le=1.0)]] = Field(
-        default_factory=lambda: list(settings.default_decays),
-        min_length=1,
-        max_length=4,
-    )
+    reverb: int = Field(default_factory=lambda: 5, ge=0, le=10)
+    bass: int = Field(default_factory=lambda: 3, ge=0, le=10)
 
     @model_validator(mode="after")
     def _matching_lengths(self) -> "ReverbParams":
-        if len(self.delays) != len(self.decays):
-            raise ValueError("reverb.delays and reverb.decays must have the same length")
         return self
 
 
